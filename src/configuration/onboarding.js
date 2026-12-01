@@ -100,7 +100,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
       .setDescription(
         'Bem-vinda! Este assistente é enviado uma única vez após a entrada da Lucita. Abra as áreas abaixo para configurar o servidor e finalize quando terminar.\n\n' +
         '**Configuração padrão:** respostas da assistência desligadas; limite de 30 respostas por pessoa/hora; IA própria do servidor ainda não configurada; banco PostgreSQL próprio opcional. ' +
-        'Não existem planos Básico/IA. A URL, o modelo e a chave da IA são definidos pelo proprietário do servidor. Sem banco próprio, a memória da assistência é temporária.'
+        'Não existem planos Básico/IA. A URL, o modelo e a chave da IA são definidos pelo proprietário do servidor. A proprietária da Lucita precisa configurar MASTER_KEY na instalação para habilitar os formulários que armazenam credenciais. Sem banco próprio, a memória da assistência é temporária.'
       )
       .addFields(
         { name: 'Geral', value: 'Ative ou desative respostas e registros.', inline: true },
@@ -188,7 +188,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
       content:
         'Oi! A Lucita acabou de entrar em **' + guild.name + '**.\n\n' +
         'Vou enviar o assistente de configuração no servidor e no canal que você escolher. A configuração inicial começa com respostas desligadas, assistência sem provedor próprio, limite padrão de 30 respostas por pessoa/hora e banco próprio opcional.\n\n' +
-        'A IA não tem planos Básico/IA: o proprietário do servidor define a URL HTTPS, o modelo e a chave da API no painel. A chave é armazenada criptografada. Sem banco próprio, a memória da assistência fica temporária. Administradores podem ajustar opções gerais, mas somente o proprietário configura IA e banco.\n\n' +
+        'A IA não tem planos Básico/IA: o proprietário do servidor define a URL HTTPS, o modelo e a chave da API no painel. A chave é armazenada criptografada quando a instalação tem MASTER_KEY configurada. Sem banco próprio, a memória da assistência fica temporária. Administradores podem ajustar opções gerais, mas somente o proprietário configura IA e banco.\n\n' +
         'Selecione primeiro o servidor e depois o canal onde o painel deve aparecer.' + suffix,
       components: [new ActionRowBuilder().addComponents(menu)],
       allowedMentions: NO_PINGS

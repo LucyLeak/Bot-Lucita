@@ -889,3 +889,8 @@ Os comandos de histórico, notas, avisos e status usam `Moderate Members` como p
 - A página **Instalação** aparece na raiz de `/config` apenas para o ID da proprietária global do bot.
 - Ela mostra se o armazenamento central usa PostgreSQL ou arquivos locais, o estado do PostgreSQL privado pessoal, se `MASTER_KEY` e gateway global estão configurados, o modelo global e os recursos de servidor.
 - Nenhuma URL, senha, token, chave de API ou string de conexão é exibida. Esta página substitui a necessidade de `/sql status` para diagnóstico da memória privada.
+
+
+### Pré-requisito de armazenamento de credenciais
+
+Os formulários de IA e banco próprio exigem `MASTER_KEY` configurada no ambiente do bot. Quando ausente, os controles de configuração ficam desabilitados e as tentativas diretas também são rejeitadas. Nenhuma chave de API ou URL PostgreSQL é armazenada sem criptografia.

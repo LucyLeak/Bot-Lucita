@@ -218,7 +218,8 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
         ? await assistant.getConfig(guild.id)
         : { configured: false, model: '', host: '', persistent: false, lastError: null };
       const ownDb = ai.persistent;
-      const canDb = store.kind === 'pg' && !!(vault && vault.enabled) && typeof store.verifyGuildDb === 'function';
+      const canStoreSecrets = !!(vault && vault.enabled);
+      const canDb = store.kind === 'pg' && canStoreSecrets && typeof store.verifyGuildDb === 'function';
       const dbHint = canDb
         ? 'Conexão opcional: histórico, fatos e registros do servidor podem ser armazenados no PostgreSQL próprio.'
         : 'Indisponível até a proprietária do bot configurar DATABASE_URL e MASTER_KEY nesta instalação.';
@@ -231,12 +232,13 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
           { name: 'Banco da assistência', value: ownDb ? 'PostgreSQL próprio conectado' : 'Temporário em RAM' + '\n' + dbHint, inline: true },
           { name: 'Limite por pessoa', value: hourly + ' respostas por hora', inline: true },
           { name: 'Memória', value: ownDb ? 'Histórico e até 25 fatos por pessoa salvos no banco do servidor.' : 'Temporária: expira após 30 minutos sem atividade ou quando o bot reinicia.' },
+          { name: 'Proteção das credenciais', value: canStoreSecrets ? 'MASTER_KEY configurada' : 'MASTER_KEY ausente: configuração de IA e banco indisponível' },
           { name: 'Último erro da IA', value: ai.lastError ? clip(ai.lastError.message, 900) + ' · ' + Math.max(0, Math.round((Date.now() - ai.lastError.at) / 60000)) + ' min atrás' : 'Nenhum erro registrado nesta sessão.' }
         );
       const controls = [];
       if (canOwnerManage) {
         controls.push(row(
-          button('assistant-ai-open', ai.configured ? 'Alterar IA' : 'Configurar IA', ButtonStyle.Primary),
+          button('assistant-ai-open', ai.configured ? 'Alterar IA' : 'Configurar IA', ButtonStyle.Primary).setDisabled(!canStoreSecrets),
           button('assistant-ai-remove', 'Remover IA', ButtonStyle.Danger).setDisabled(!ai.configured)
         ));
         controls.push(row(
@@ -366,6 +368,10 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
           return true;
         }
         if (action === 'assistant-ai-open') {
+          if (!vault || !vault.enabled) {
+            await i.reply({ content: 'A proprietária do bot precisa configurar MASTER_KEY no ambiente da instalação antes de armazenar chaves de IA com segurança.', flags: EPH });
+            return true;
+          }
           const current = assistant ? await assistant.getConfig(i.guildId) : { configured: false, model: '' };
           const modal = new ModalBuilder().setCustomId(CONFIG_ID + ':modal:assistant-ai').setTitle('Configurar IA da assistência')
             .addComponents(

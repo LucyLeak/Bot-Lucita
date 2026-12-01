@@ -171,3 +171,6 @@ As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLe
 ### Visibilidade dos comandos de moderação
 
 Os comandos de ação são exibidos conforme a permissão padrão correspondente do Discord: banimento, expulsão, castigo ou gerenciamento de mensagens. Comandos de histórico, notas, avisos e status usam **Moderate Members** como permissão padrão. Um administrador pode conceder acesso adicional a cargos/pessoas manualmente em **Configurações do servidor → Integrações → Lucita → Comandos**. O cadastro em Equipe autoriza a ação no bot, mas não substitui as permissões de visibilidade de comandos definidas pelo Discord.
+
+
+**Pré-requisito de segurança:** a proprietária da instalação precisa configurar `MASTER_KEY` no `.env` do bot para habilitar os formulários que armazenam chaves de IA e URLs PostgreSQL criptografadas. Sem ela, essas opções ficam desabilitadas no painel, em vez de aceitar credenciais sem proteção.
