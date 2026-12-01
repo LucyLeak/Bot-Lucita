@@ -22,6 +22,7 @@ const { createVault } = require('./src/personal/crypto');
 const { createStore } = require('./src/storage/store');
 const { createMod } = require('./src/moderation/mod');
 const { createAssistant } = require('./src/assistant/assistant');
+const { createOnboarding } = require('./src/configuration/onboarding');
 
 // ------------------------------------------------------------ config
 loadEnvFile(path.join(__dirname, '.env'));
@@ -183,6 +184,8 @@ mod.attach(client);
 // Assistente dos OUTROS servidores/membros: usa a IA e o banco de cada servidor (nunca os seus); você segue no fluxo pessoal abaixo.
 const assistant = createAssistant({ store, vault, log, ownerId: CFG.owner });
 assistant.attach(client);
+const onboarding = createOnboarding({ store, mod, log });
+onboarding.attach(client);
 
 let dmCache = null;
 async function getDM() {

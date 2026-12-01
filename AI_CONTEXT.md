@@ -605,3 +605,42 @@ Cadastros manuais de staff, mesmo que antigos estejam marcados como admin, não 
 - Não houve migração de dados nem alteração de schema.
 - A implementação foi feita sem execução no Termux e sem teste com componentes reais do Discord. Validar compatibilidade dos builders e interações na versão efetivamente instalada de discord.js antes do deploy.
 
+---
+
+## 16. Atualização de onboarding — Fase 4 (2026-12-01)
+
+### 16.1. Módulo
+
+- `src/configuration/onboarding.js` implementa o fluxo de entrada de novos servidores.
+- `bot.js` instancia `createOnboarding({ store, mod, log })` e registra os listeners.
+- O módulo reutiliza `mod.configPayload(guild, actorId)` para enviar o mesmo painel administrativo usado por `/config`.
+
+### 16.2. Identificação de quem adicionou o bot
+
+- Ao receber `GuildCreate`, o módulo consulta Audit Log usando o tipo `AuditLogEvent.BotAdd`.
+- Procura uma entrada cujo alvo seja o próprio bot e cujo registro tenha menos de 10 minutos.
+- Faz até três tentativas com intervalo curto para tolerar atraso na atualização do Audit Log.
+- A consulta depende da permissão `ViewAuditLog`.
+- `GuildCreate` não fornece diretamente o usuário que convidou o bot; nunca assumir que `guild.ownerId` é o convidante.
+
+### 16.3. DM e seleção de servidor
+
+- Quando o convidante é identificado e ainda pode configurar o servidor, recebe uma DM com opção para enviar o painel ao servidor recém-adicionado.
+- A DM também oferece seleção de outros servidores em que essa pessoa possua `ManageGuild`, `Administrator` ou seja proprietária.
+- A lista de seleção é limitada a 25 opções por limite do Discord.
+- Ao selecionar um servidor, a autorização é verificada novamente antes de enviar o painel.
+
+### 16.4. Envio ao servidor e fallback
+
+- O painel é enviado ao canal de sistema, se o bot puder visualizar, enviar mensagens e incorporar links; caso contrário, procura um canal de texto/anúncios com essas permissões.
+- O painel é público, mas cada interação revalida `canConfigure()`; usuários sem permissão recebem uma resposta privada de acesso negado.
+- Se o Audit Log não estiver disponível, o convidante não puder ser validado ou a DM falhar, o módulo tenta publicar uma orientação simples no canal disponível, direcionando administradores a `/config`.
+- O estado de onboarding é salvo em `guilds.settings.onboarding` para evitar repetir mensagens em eventos duplicados.
+
+### 16.5. Limites
+
+- O onboarding não executa configuração automaticamente; somente apresenta o painel e permite que uma pessoa autorizada inicie as alterações.
+- Não armazena tokens ou credenciais na mensagem de boas-vindas.
+- Não houve alteração de schema SQL: o estado fica no campo `settings` já existente.
+- Não foi testado com Audit Log real, DM fechada ou servidor Termux. A validação em ambiente de teste continua obrigatória.
+

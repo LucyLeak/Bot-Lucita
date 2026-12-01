@@ -546,7 +546,12 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
   }
   const owns = name => Object.prototype.hasOwnProperty.call(H, name);
 
-  return { attach, handle, deploy, definitions: DEFS, commandsJSON, owns };
+  async function configPayload(guild, actorId = '') {
+    const gr = (await store.getGuild(guild.id)) || await store.upsertGuild(guild.id, { owner_id: guild.ownerId });
+    return configPanel(guild, gr, 'home', actorId);
+  }
+
+  return { attach, handle, deploy, definitions: DEFS, commandsJSON, owns, configPayload };
 }
 
 module.exports = { createMod, parseDur };
