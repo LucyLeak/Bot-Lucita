@@ -262,7 +262,11 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       if (i.isButton() && ['assistant-provider', 'assistant-db'].includes(action)) {
         const modal = new ModalBuilder().setCustomId(CONFIG_ID + ':modal-' + (action === 'assistant-provider' ? 'provider' : 'database'))
           .setTitle(action === 'assistant-provider' ? 'Configurar IA do servidor' : 'Conectar banco do servidor');
-        const field = (id, label, placeholder = '') => new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(id === 'key' ? 400 : 500).setPlaceholder(placeholder);
+        const field = (id, label, placeholder = '') => {
+          const input = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(id === 'key' ? 400 : 500);
+          if (placeholder) input.setPlaceholder(placeholder);
+          return input;
+        };
         if (action === 'assistant-provider') modal.addComponents(
           new ActionRowBuilder().addComponents(field('url', 'URL base HTTPS', 'https://api.exemplo.com/v1')),
           new ActionRowBuilder().addComponents(field('model', 'Nome exato do modelo')),
