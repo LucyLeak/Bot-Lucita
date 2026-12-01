@@ -141,7 +141,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     const back = row(button('page:home', 'Voltar ao início', ButtonStyle.Primary));
 
     if (page === 'owner') {
-      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar o plano e a IA de moderação.');      const embed = new EmbedBuilder().setTitle('Configurações · Proprietária do bot').setColor(0x9b59b6)
+      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar a IA de moderação.');      const embed = new EmbedBuilder().setTitle('Configurações · Proprietária do bot').setColor(0x9b59b6)
         .setDescription('Estas opções usam recursos privados da proprietária do bot e não podem ser alteradas por administradores do servidor.')
         .addFields(
           { name: 'IA de moderação', value: yes(gr.mod_ai), inline: true },
@@ -272,7 +272,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         await i.deferReply({ flags: EPH });
         if (action === 'modal-provider') {
           if (!vault || !vault.enabled) fail('O cofre não está habilitado. A proprietária do bot precisa configurar MASTER_KEY.');
-          const rawUrl = i.fields.getTextInputValue('url').trim().replace(/\\/+$/, '').replace(/\\/chat\\/completions$/i, '');
+          const rawUrl = i.fields.getTextInputValue('url').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
           const model = i.fields.getTextInputValue('model').trim(), key = i.fields.getTextInputValue('key').trim();
           if (!model || !key) fail('Modelo e chave são obrigatórios.');
           const parsed = netsafe.parseHttps(rawUrl);
@@ -301,7 +301,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         const patch = {}; patch[value] = !gr[value];
         await store.upsertGuild(i.guildId, patch);
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'general';
+        page = i.message && i.message.embeds && i.message.embeds[0] && /Assistência/.test(i.message.embeds[0].title || '') ? 'assistant' : 'general';
       } else if (action === 'retention' && i.isStringSelectMenu()) {
         const days = Number(i.values[0]);
         if (!Number.isInteger(days) || days < 1 || days > 3650) fail('Período de retenção inválido.');
@@ -375,7 +375,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       const mine = e instanceof UserError;
       if (!mine) log('[mod] painel /config falhou:', e.message);
       const content = mine ? '❌ ' + e.message : '⚠️ Não consegui aplicar essa alteração. Abra /config novamente.';
-      if (i.deferred || i.replied) await i.followUp({ content, flags: EPH }).catch(() => {});
+      if (i.deferred) await i.editReply({ content }).catch(() => {});
+      else if (i.replied) await i.followUp({ content, flags: EPH }).catch(() => {});
       else await i.reply({ content, flags: EPH }).catch(() => {});
     }
     return true;
