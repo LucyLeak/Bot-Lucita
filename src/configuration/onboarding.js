@@ -85,6 +85,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
     if (!await memberCanConfigure(guild, userId)) throw new Error('Você não tem mais permissão para configurar esse servidor.');
     const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
     if (!me) throw new Error('Não consegui verificar minhas permissões no servidor.');
+    await guild.channels.fetch().catch(() => {});
     const channels = [...guild.channels.cache.values()].filter(ch => {
       if (ch.type !== ChannelType.GuildText && ch.type !== ChannelType.GuildAnnouncement) return false;
       const p = ch.permissionsFor(me);
@@ -117,7 +118,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
     }
     const suffix = manageable.length > 25 ? '\nA lista mostra os primeiros 25 servidores administráveis.' : '';
     await inviter.send({
-      content: 'Oi! A Lucita acabou de entrar em **' + guild.name + '**. Posso enviar o painel de configuração para um canal desse servidor. Você também pode escolher outro servidor em que tenha permissão de administrar.' + suffix,
+      content: 'Oi! A Lucita acabou de entrar em **' + guild.name + '**.\n\nNo painel você configura as respostas da assistência, o provedor de IA (URL HTTPS, modelo e chave), o banco opcional do servidor, a equipe de moderação e os registros. Por padrão, as respostas ficam desligadas e a IA só funciona depois que o servidor cadastrar seu próprio provedor. Não existe plano básico/IA. Sem banco próprio, as conversas ficam temporariamente em memória por até 30 minutos.\n\nPrimeiro escolha o servidor e depois o canal em que devo publicar o painel.' + suffix,
       components,
       allowedMentions: NO_PINGS
     });
