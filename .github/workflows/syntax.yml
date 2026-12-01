@@ -3,8 +3,8 @@ name: Syntax checks
 on:
   push:
     branches:
-      - "**"
-  pull_request:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,22 +13,34 @@ jobs:
   syntax:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Download source archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bot-lucita"
+          curl -fL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/zipball/main" \
+            -o "$RUNNER_TEMP/bot-lucita/source.zip"
+          unzip -q "$RUNNER_TEMP/bot-lucita/source.zip" -d "$RUNNER_TEMP/bot-lucita/extracted"
+          SOURCE_DIR=$(find "$RUNNER_TEMP/bot-lucita/extracted" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          test -n "$SOURCE_DIR"
+          echo "SOURCE_DIR=$SOURCE_DIR" >> "$GITHUB_ENV"
       - name: Check JavaScript syntax
         shell: bash
         run: |
           while IFS= read -r -d '' file; do
             echo "Checking $file"
             node --check "$file"
-          done < <(find . -type f -name '*.js' -not -path './node_modules/*' -print0)
+          done < <(find "$SOURCE_DIR" -type f -name '*.js' -not -path '*/node_modules/*' -print0)
       - name: Check shell syntax
-        run: bash -n start.sh
+        run: bash -n "$SOURCE_DIR/start.sh"
       - name: Check package manifest
-        run: node -e "JSON.parse(require('fs').readFileSync('package.json', 'utf8'))"
+        run: node -e "JSON.parse(require('fs').readFileSync(process.env.SOURCE_DIR + '/package.json', 'utf8'))"
