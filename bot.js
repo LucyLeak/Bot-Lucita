@@ -20,6 +20,7 @@ const { createBackup } = require('./src/personal/backup');
 const { createChat } = require('./src/personal/chat');
 const { createVault } = require('./src/personal/crypto');
 const { createStore } = require('./src/storage/store');
+const { createPrivateStore } = require('./src/storage/private-store');
 const { createMod } = require('./src/moderation/mod');
 const { createAssistant } = require('./src/assistant/assistant');
 const { createOnboarding } = require('./src/configuration/onboarding');
@@ -50,6 +51,9 @@ const CFG = {
   maxTokens: num(process.env.MAX_TOKENS, 1500),
   timeoutMs: num(process.env.TIMEOUT_MS, 120000),
   dataDir: process.env.DATA_DIR || path.join(__dirname, 'data'),
+  privateSqlEnabled: flag(process.env.PRIVATE_SQL_ENABLED, false),
+  privateDatabaseUrl: process.env.PRIVATE_DATABASE_URL || '',
+  privateSqlAllowedUsers: [...new Set(String(process.env.PRIVATE_SQL_ALLOWED_USERS || '').split(',').map(x => x.trim()).filter(Boolean))],
   servers: flag(process.env.SERVER_MODE, false),
   watch: flag(process.env.ONLINE_WATCH, true),
   greeting: flag(process.env.ONLINE_GREETING, true),
@@ -61,9 +65,29 @@ const CFG = {
 if (!CFG.token) { console.error('[erro] DISCORD_TOKEN ausente no .env'); process.exit(1); }
 if (!/^\d{15,25}$/.test(CFG.owner)) { console.error('[erro] OWNER_ID ausente/inválido no .env (seu ID numérico do Discord)'); process.exit(1); }
 if (!CFG.key) { console.error('[erro] Sem chave do gateway (LUCITA_API_KEY ou GATEWAY_KEY em keys.env)'); process.exit(1); }
+if (CFG.privateSqlEnabled && !CFG.privateDatabaseUrl) {
+  console.error('[erro] PRIVATE_SQL_ENABLED está ativo, mas PRIVATE_DATABASE_URL não foi definido.');
+  process.exit(78);
+}
+if (CFG.privateSqlAllowedUsers.some(id => !/^\d{15,25}$/.test(id))) {
+  console.error('[erro] PRIVATE_SQL_ALLOWED_USERS contém um ID Discord inválido.');
+  process.exit(78);
+}
+if (CFG.privateSqlEnabled && process.env.DATABASE_URL) {
+  try {
+    const privateDb = new URL(CFG.privateDatabaseUrl), publicDb = new URL(process.env.DATABASE_URL);
+    if (privateDb.hostname.toLowerCase() === publicDb.hostname.toLowerCase() && (privateDb.port || '5432') === (publicDb.port || '5432') && privateDb.pathname.slice(1) === publicDb.pathname.slice(1)) {
+      console.error('[erro] PRIVATE_DATABASE_URL precisa apontar para um banco separado de DATABASE_URL.');
+      process.exit(78);
+    }
+  } catch (e) {
+    console.error('[erro] Não consegui validar a separação entre PRIVATE_DATABASE_URL e DATABASE_URL:', e.message);
+    process.exit(78);
+  }
+}
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
-const mem = createMemory({ dir: CFG.dataDir, tz: CFG.tz, turns: CFG.turns });
+const mem = createMemory({ dir: CFG.dataDir, tz: CFG.tz, turns: CFG.turns, log });
 // Aviso de código alterado em disco: espera 60s sem novas mudanças (para não avisar a cada salvamento) e avisa uma vez.
 let codeNoteTimer = null, codeNoted = '';
 const self = createSelf({
@@ -178,6 +202,10 @@ const client = new Client({ intents, partials: [Partials.Channel, Partials.Messa
 // register:false = os comandos entram no registro único lá embaixo (senão o put() deste arquivo os apagaria).
 const vault = createVault(process.env.MASTER_KEY);
 const store = createStore({ dir: CFG.dataDir, vault, log });
+const privateStore = CFG.privateSqlEnabled ? createPrivateStore({
+  url: CFG.privateDatabaseUrl, ownerId: CFG.owner, allowedUserIds: CFG.privateSqlAllowedUsers, log
+}) : null;
+let privateSqlReady = false;
 const mod = createMod({ store, vault, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir, register: false,
   aiModel: (process.env.LUCITA_MOD_MODEL || '').trim() });   // LUCITA_MOD_MODEL: modelo simples só para motivos de moderação (opcional)
 mod.attach(client);
@@ -352,7 +380,9 @@ const personalCommands = [
   new SlashCommandBuilder().setName('status').setDescription('Gateway, memória e presença'),
   new SlashCommandBuilder().setName('reiniciar').setDescription('Reinicia o bot para aplicar mudanças no código'),
   new SlashCommandBuilder().setName('ajuda').setDescription('Lista o que eu sei fazer'),
-  new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve')
+  new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve'),
+  new SlashCommandBuilder().setName('sql').setDescription('Armazenamento SQL privado')
+    .addSubcommand(s => s.setName('status').setDescription('Verifica o armazenamento privado e sua autorização'))
 ]; 
 const commands = buildCommandRegistry({
   personal: personalCommands.map(c => c.toJSON()),
@@ -368,12 +398,23 @@ async function replyLong(i, text) {
 
 client.on('interactionCreate', async i => {
   if (!i.isChatInputCommand()) return;
-  if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação: o mod.js atende (moderadores incluídos); aqui é só o assistente pessoal do dono
-  if (i.user.id !== CFG.owner) return void i.reply({ content: 'Este é um assistente pessoal privado.', flags: EPHEMERAL }).catch(() => {});
+  if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação e assistente dos servidores têm seus próprios handlers
+  if (i.commandName === 'sql') {
+    if (!privateStore || !privateSqlReady || !privateStore.isAuthorized(i.user.id)) {
+      return void i.reply({ content: '🔒 O armazenamento SQL privado está desativado ou você não está na lista de pessoas autorizadas.', flags: EPHEMERAL }).catch(() => {});
+    }
+  } else if (i.user.id !== CFG.owner) {
+    return void i.reply({ content: 'Este é um assistente pessoal privado.', flags: EPHEMERAL }).catch(() => {});
+  }
   try {
     await i.deferReply();
     const ch = i.channelId, cmd = i.commandName;
     const sub = i.options.getSubcommand(false);
+    if (cmd === 'sql') {
+      if (sub !== 'status' || !privateStore || !privateSqlReady) return void await i.editReply('Armazenamento SQL privado indisponível; a memória está usando o modo local.');
+      const status = await privateStore.status(i.user.id);
+      return void await i.editReply('🗄️ PostgreSQL privado conectado. Seu usuário está autorizado. Os dados da assistência pessoal permanecem isolados do armazenamento dos servidores.');
+    }
 
     if (cmd === 'perfil') return void await replyLong(i, chat.profileText());
     if (cmd === 'ajuda') {
@@ -440,6 +481,16 @@ client.on('interactionCreate', async i => {
 let started = false;
 async function onReady() {
   if (started) return; started = true;
+  if (privateStore) {
+    try {
+      const source = await mem.usePersistence(privateStore, CFG.owner);
+      log('[private-sql] memória pessoal ativa em PostgreSQL (' + source + ')');
+      privateSqlReady = true;
+    } catch (e) {
+      log('[private-sql] armazenamento privado indisponível; a assistência continuará no modo local:', e.message);
+      await privateStore.close().catch(() => {});
+    }
+  }
   self.start();   // começa a ler o próprio código e a vigiar mudanças em disco
   backup.start(); // backup diário da memória
   if (mem.state.restartedAt) {
@@ -485,8 +536,12 @@ function shutdown(sig) {
     log(`[${sig}] encerrando`);
     if (fallbackChild) fallbackChild.kill(sig);
     client.destroy();
+    try { if (mem && typeof mem.flushPersistence === 'function') await mem.flushPersistence(); }
+    catch (e) { log('[shutdown] falha ao sincronizar memória privada:', e.message); }
+    try { if (privateStore) await privateStore.close(); }
+    catch (e) { log('[shutdown] falha ao fechar PostgreSQL privado:', e.message); }
     try { if (store && typeof store.close === 'function') await store.close(); }
-    catch (e) { log('[shutdown] falha ao fechar armazenamento:', e.message); }
+    catch (e) { log('[shutdown] falha ao fechar armazenamento multi-servidor:', e.message); }
     process.exit(0);
   })();
   return shutdownPromise;

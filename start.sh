@@ -29,7 +29,10 @@ start(){
   if alive; then echo "já está rodando (tmux: $SESSION)"; return 0; fi
   [ -f bot.js ] || { echo "faltou o bot.js nesta pasta ($PWD)"; return 1; }
   [ -f .env ] || { echo "faltou o .env (copie de .env.example e preencha)"; return 1; }
-  [ -d node_modules ] || { echo "instalando dependências..."; npm install --no-audit --no-fund || return 1; }
+  if [ ! -d node_modules ] || [ ! -f node_modules/.package-lock.json ] || [ package.json -nt node_modules/.package-lock.json ]; then
+    echo "instalando/atualizando dependências..."
+    npm install --no-audit --no-fund || return 1
+  fi
   [ -f "$LOG" ] && [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 5000000 ] && mv -f "$LOG" "$LOG.old"
   command -v termux-wake-lock >/dev/null 2>&1 && timeout 2 termux-wake-lock >/dev/null 2>&1
   tmux new-session -d -s "$SESSION" "'$PWD/start.sh' _loop"

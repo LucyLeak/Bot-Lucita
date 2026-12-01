@@ -682,3 +682,63 @@ A verificação de posição de cargos agora se aplica também a administradores
 - Nenhuma dependência, variável de ambiente ou schema foi alterado.
 - Não foi possível testar no Discord/Termux; validar todos os casos de permissões antes do deploy.
 
+---
+
+## 18. Atualização de assistência e armazenamento privado — Fase 6 (2026-12-01)
+
+### 18.1. Objetivo e separação
+
+A assistência pessoal pode persistir sua memória em um PostgreSQL privado, separado do armazenamento multi-servidor. O provedor é opcional e fica desligado por padrão. A assistência pública dos servidores continua usando o store público existente.
+
+### 18.2. Variáveis novas do `.env`
+
+Estas variáveis foram implementadas, mas **não foram adicionadas ao `.env` de produção**:
+
+```env
+PRIVATE_SQL_ENABLED=false
+PRIVATE_DATABASE_URL=postgresql://usuario:senha@127.0.0.1:5432/lucita_private
+PRIVATE_SQL_ALLOWED_USERS=ID_DISCORD_1,ID_DISCORD_2
+```
+
+- `PRIVATE_SQL_ENABLED`: ativa a persistência privada quando `true`, `1` ou `on`.
+- `PRIVATE_DATABASE_URL`: conexão PostgreSQL exclusiva para os dados privados.
+- `PRIVATE_SQL_ALLOWED_USERS`: IDs Discord separados por vírgula. `OWNER_ID` é autorizado automaticamente.
+- Se a opção estiver ativa sem URL ou com IDs inválidos, a configuração é rejeitada.
+- Se `DATABASE_URL` também estiver configurada, o bot recusa a mesma combinação host/porta/banco para evitar misturar o banco multi-servidor com o banco privado.
+
+Para PostgreSQL executando no próprio Termux/celular, a URL pode apontar para `127.0.0.1`, desde que exista um servidor PostgreSQL local configurado e em execução. O bot não instala nem inicia o servidor PostgreSQL.
+
+### 18.3. Implementação
+
+- `src/storage/private-store.js`: provedor privado PostgreSQL, com allowlist e métodos parametrizados.
+- `src/storage/private.sql`: tabelas `private_memory_state`, `private_memory_messages`, `private_memory_facts` e `private_memory_reminders`.
+- `src/personal/memory.js`: continua mantendo o cache síncrono usado pelo restante da assistência, mas agora pode espelhar mensagens, fatos, lembretes e estado no provedor privado.
+- Na primeira inicialização com SQL habilitado e banco vazio, os arquivos locais existentes são copiados para o banco.
+- Quando já há dados privados no banco, eles são carregados e espelhados nos arquivos locais, que continuam sendo usados pelo backup existente.
+- Falhas de gravação SQL são registradas; a memória local continua funcionando e tenta sincronizar o snapshot completo após uma falha ou no encerramento.
+- O encerramento tenta sincronizar a fila, fecha a conexão privada e depois fecha o armazenamento multi-servidor.
+
+### 18.4. Autorização
+
+- A conexão privada não é passada para `src/assistant/assistant.js` nem para módulos públicos de servidores.
+- O escopo da memória pessoal atual usa `OWNER_ID`.
+- `PRIVATE_SQL_ALLOWED_USERS` autoriza o acesso ao provedor privado e ao comando `/sql status`; o comando apenas confirma conectividade e autorização.
+- Não existe execução de SQL arbitrário por comandos ou pela IA. O provedor expõe somente operações pré-definidas e parametrizadas.
+- A assistência pessoal continua restrita ao proprietário; permitir que outras pessoas usem conversas pessoais exigirá instâncias de memória separadas por usuário e regras adicionais de privacidade.
+
+### 18.5. Dependência e Termux
+
+- `pg` foi declarado em `package.json` (`^8.13.1`). O código já possuía um adaptador PostgreSQL, mas a dependência não estava declarada.
+- `start.sh` agora executa `npm install --no-audit --no-fund` quando `package.json` é mais recente que `node_modules/.package-lock.json`, ou quando as dependências ainda não estão instaladas. Isso permite instalar `pg` na próxima inicialização após atualizar os arquivos.
+- Nenhum comando novo de atualização do repositório foi criado.
+- Nenhum valor de conexão ou ID autorizado foi colocado no repositório.
+
+### 18.6. Limites e validação
+
+- Não foi testada conexão PostgreSQL local no Termux.
+- Não foi alterado o `.env` real.
+- O PostgreSQL local precisa ser instalado/configurado separadamente no celular.
+- As operações SQL usam parâmetros; não há endpoint de consulta SQL livre.
+- A memória local permanece como espelho/backup. Em caso de falha SQL, a sincronização será tentada novamente, mas é necessário validar a recuperação após interrupções abruptas.
+- A versão efetivamente instalada do Node, npm e pg não foi verificada.
+
