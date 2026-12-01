@@ -62,7 +62,7 @@ Quando a Lucita entra em um servidor, tenta identificar quem a adicionou pelo Au
 
 O assistente inicial começa com respostas desligadas, limite de 30 respostas por pessoa/hora, nenhuma IA de servidor configurada e sem banco próprio conectado. O servidor pode configurar URL HTTPS, modelo e chave da própria API em **Assistência**. A chave é validada e guardada criptografada. Não existe plano Básico/IA para a assistência. Sem banco próprio, o histórico da assistência fica temporário em RAM; com PostgreSQL próprio, os dados ficam persistidos no banco do servidor.
 
-Ao concluir, o assistente inicial remove seus próprios botões e não é enviado novamente. Para alterações futuras, use apenas **`/config`**. As páginas Assistência e Moderação têm controles para as opções disponíveis; credenciais e URLs são preenchidas em formulários privados, não em comandos slash. Os comandos técnicos antigos `/ia`, `/banco`, `/sql` e `/setup` não são mais registrados.
+Ao concluir, o assistente inicial remove seus próprios botões e não é enviado novamente. Para alterações futuras, use apenas **`/config`**. As páginas Assistência e Moderação têm controles para as opções disponíveis; a página Moderação também oferece atalhos para Equipe e configurações gerais. Credenciais e URLs são preenchidas em formulários privados, não em comandos slash. Os comandos técnicos antigos `/ia`, `/banco`, `/sql` e `/setup` não são mais registrados.
 
 Comandos pessoais da proprietária ficam ocultos nas guildas e são usados em DM. Comandos de moderação recebem permissões padrão do Discord para não aparecerem para membros sem as permissões correspondentes.
 

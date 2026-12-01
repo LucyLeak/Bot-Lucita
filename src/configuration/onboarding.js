@@ -23,12 +23,19 @@ function createOnboarding({ store, mod, log = () => {} }) {
     return !!member && (member.permissions.has(PF.Administrator) || member.permissions.has(PF.ManageGuild));
   }
 
-  async function manageableGuilds(client, userId) {
+  async function manageableGuilds(client, userId, focusGuildId) {
     const guilds = [...client.guilds.cache.values()];
-    const checks = await Promise.all(guilds.map(async guild => ({
-      guild,
-      allowed: await memberCanConfigure(guild, userId)
-    })));
+    // A guild recém-adicionada é verificada via fetch se necessário. Nas demais,
+    // use somente cache para não disparar uma consulta REST por servidor na DM.
+    const checks = await Promise.all(guilds.map(async guild => {
+      if (guild.ownerId === userId) return { guild, allowed: true };
+      const cached = guild.members.cache.get(userId);
+      if (cached) {
+        return { guild, allowed: cached.permissions.has(PF.Administrator) || cached.permissions.has(PF.ManageGuild) };
+      }
+      if (guild.id === focusGuildId) return { guild, allowed: await memberCanConfigure(guild, userId) };
+      return { guild, allowed: false };
+    }));
     return checks.filter(x => x.allowed).map(x => x.guild).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -162,7 +169,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
   }
 
   async function notifyInviter(client, guild, inviter) {
-    const manageable = await manageableGuilds(client, inviter.id);
+    const manageable = await manageableGuilds(client, inviter.id, guild.id);
     if (!manageable.some(x => x.id === guild.id)) {
       throw new Error('Quem adicionou a Lucita não tem permissão para administrar o servidor.');
     }

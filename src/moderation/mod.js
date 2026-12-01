@@ -208,6 +208,7 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
       } else {
         controls.push(row(button('moderation-owner-info', 'IA de motivos gerenciada pela proprietária do bot').setDisabled(true)));
       }
+      controls.push(row(button('page:team', 'Gerenciar equipe'), button('page:general', 'Retenção e registros')));
       controls.push(back);
       return { embeds: [embed], components: controls, allowedMentions: NOPING };
     }

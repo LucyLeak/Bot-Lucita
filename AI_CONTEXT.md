@@ -848,7 +848,7 @@ Esta seção descreve o comportamento atual e substitui referências antigas a `
 ### 22.1. Entrada de servidor
 
 - No evento `GuildCreate`, `src/configuration/onboarding.js` tenta identificar quem adicionou o bot por meio do Audit Log.
-- A pessoa recebe uma DM explicando os padrões e escolhe primeiro um servidor administrável e depois um canal de texto em que tenha acesso e no qual o bot possa visualizar, enviar mensagens e incorporar links.
+- A pessoa recebe uma DM explicando os padrões e escolhe primeiro um servidor administrável e depois um canal de texto em que tenha acesso e no qual o bot possa visualizar, enviar mensagens e incorporar links. Para evitar várias consultas REST lentas, o menu usa o servidor recém-adicionado e outras associações já presentes no cache do cliente.
 - O bot publica um assistente de configuração no canal selecionado. A publicação traz atalhos para Geral, Assistência, Moderação e Registros, além do botão **Concluir configuração**.
 - Ao concluir, `settings.onboarding.completedAt` é persistido e os componentes da mensagem inicial são removidos. O assistente não é enviado de novo. Alterações futuras são feitas em `/config`.
 - Se o Audit Log ou a DM não estiverem disponíveis, o bot publica uma orientação no canal padrão, quando possível. Nesse caso, um administrador abre `/config` manualmente.
@@ -860,7 +860,7 @@ Esta seção descreve o comportamento atual e substitui referências antigas a `
 - **Assistência** configura, altera e remove o provedor de IA e o banco PostgreSQL próprio; alterna respostas e define o limite por membro/hora.
 - O provedor de IA exige URL HTTPS, nome exato do modelo e chave. A API é testada antes de salvar; a chave é criptografada. Uma chave vazia mantém a chave já guardada quando se altera URL/modelo.
 - O banco próprio exige PostgreSQL disponível no serviço central e `MASTER_KEY`. A URL é validada e criptografada. A troca de banco não migra dados antigos automaticamente.
-- **Moderação** controla a IA opcional de sugestão de motivos e a cota diária. Esse recurso é distinto da assistência de conversação e não depende de plano Básico/IA.
+- **Moderação** controla a IA opcional de sugestão de motivos e a cota diária. Para administradores do servidor também oferece atalhos para Equipe e configurações gerais. Esse recurso é distinto da assistência de conversação e não depende de plano Básico/IA.
 - Não há planos Básico/IA aplicados à assistência. A configuração por servidor é baseada no provedor, banco e limite selecionados.
 
 ### 22.3. Comandos e visibilidade
