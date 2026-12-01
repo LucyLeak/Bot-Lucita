@@ -57,14 +57,17 @@ function createOnboarding({ store, mod, log = () => {} }) {
       const perms = ch.permissionsFor(me);
       if (perms && perms.has([PF.ViewChannel, PF.SendMessages, PF.EmbedLinks])) return ch;
     }
-    return null;
-  }
+    return null;  }
 
-  async function sendPanelToGuild(client, guildId, userId) {
+  async function sendPanelToGuild(client, guildId, userId, channelId = null) {
     const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
     if (!guild) throw new Error('Não encontrei esse servidor entre os servidores em que estou.');
     if (!await memberCanConfigure(guild, userId)) throw new Error('Você não tem mais permissão para configurar esse servidor.');
-    const channel = await setupChannel(guild);
+    const channel = channelId ? await guild.channels.fetch(channelId).catch(() => null) : await setupChannel(guild);
+    if (channel && (!channel.isTextBased() || typeof channel.send !== 'function')) throw new Error('O canal selecionado não é um canal de texto.');
+    const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    const permissions = me && channel ? channel.permissionsFor(me) : null;
+    if (channel && (!permissions || !permissions.has([PF.ViewChannel, PF.SendMessages, PF.EmbedLinks]))) throw new Error('Não tenho permissão para enviar o painel nesse canal.');
     if (!channel) throw new Error('Não encontrei um canal em que eu possa enviar o painel. Verifique minhas permissões de visualizar, enviar mensagens e incorporar links.');
     const panel = await mod.configPayload(guild, userId);
     const message = await channel.send({
@@ -75,6 +78,25 @@ function createOnboarding({ store, mod, log = () => {} }) {
     return { guild, channel, message };
   }
 
+  async function sendChannelPicker(client, guildId, userId) {
+    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+    if (!guild) throw new Error('Não encontrei esse servidor.');
+    if (!await memberCanConfigure(guild, userId)) throw new Error('Você não tem mais permissão para configurar esse servidor.');
+    const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    if (!me) throw new Error('Não consegui verificar minhas permissões no servidor.');
+    const channels = [...guild.channels.cache.values()].filter(ch => {
+      if (ch.type !== ChannelType.GuildText && ch.type !== ChannelType.GuildAnnouncement) return false;
+      const p = ch.permissionsFor(me);
+      return p && p.has([PF.ViewChannel, PF.SendMessages, PF.EmbedLinks]);
+    }).slice(0, 25);
+    if (!channels.length) throw new Error('Não encontrei canais em que eu possa enviar o painel.');
+    const menu = new StringSelectMenuBuilder().setCustomId(PREFIX + ':channel:' + guild.id + ':' + userId)
+      .setPlaceholder('Escolha o canal para receber o painel')
+      .addOptions(channels.map(ch => ({ label: ('#' + ch.name).slice(0, 100), value: ch.id, description: 'Enviar a configuração neste canal' })));
+    const user = await client.users.fetch(userId);
+    await user.send({ content: 'Escolha onde a Lucita deve publicar o painel de configuração de **' + guild.name + '**.', components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: NO_PINGS });
+  }
+
   async function notifyInviter(client, guild, inviter) {
     const manageable = await manageableGuilds(client, inviter.id);
     const target = manageable.some(g => g.id === guild.id) ? guild : null;
@@ -82,7 +104,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
     if (target) {
       components.push(new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(PREFIX + ':send:' + guild.id + ':' + inviter.id)
-          .setLabel('Enviar painel neste servidor').setStyle(ButtonStyle.Primary)
+          .setLabel('Escolher canal neste servidor').setStyle(ButtonStyle.Primary)
       ));
     }
     if (manageable.length > 1) {
@@ -117,8 +139,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
   async function onGuildCreate(client, guild) {
     let current = await store.getGuild(guild.id);
     if (current && current.settings && current.settings.onboarding && current.settings.onboarding.attemptedAt) return;
-    current = current || await store.upsertGuild(guild.id, { owner_id: guild.ownerId });
-    const settings = { ...(current.settings || {}), onboarding: { attemptedAt: Date.now(), status: 'started' } };
+    current = current || await store.upsertGuild(guild.id, { owner_id: guild.ownerId });    const settings = { ...(current.settings || {}), onboarding: { attemptedAt: Date.now(), status: 'started' } };
     await store.upsertGuild(guild.id, { owner_id: guild.ownerId, settings });
 
     const inviter = await findInviter(guild, client);
@@ -163,22 +184,26 @@ function createOnboarding({ store, mod, log = () => {} }) {
     try {
       const parts = i.customId.split(':');
       const action = parts[2];
-      const expectedUser = action === 'send' ? parts[4] : parts[3];
+      const expectedUser = action === 'choose' ? parts[3] : parts[4];
       if (i.user.id !== expectedUser) {
         await i.reply({ content: 'Este controle pertence à pessoa que adicionou o bot.', flags: EPH });
         return true;
       }
       await i.deferReply({ flags: EPH });
-      let guildId = action === 'send' ? parts[3] : (i.isStringSelectMenu() ? i.values[0] : '');
-      if (action !== 'send' && action !== 'choose') throw new Error('Ação de onboarding desconhecida.');
+      const guildId = action === 'send' ? parts[3] : action === 'choose' ? (i.isStringSelectMenu() ? i.values[0] : '') : parts[3];
       if (!/^\d{15,25}$/.test(guildId)) throw new Error('Servidor inválido.');
-      const result = await sendPanelToGuild(client, guildId, i.user.id);
+      if (action === 'send' || action === 'choose') {
+        await sendChannelPicker(client, guildId, i.user.id);
+        await i.editReply({ content: 'Enviei uma seleção de canais na sua DM. Escolha onde publicar o painel.' });
+        return true;
+      }
+      if (action !== 'channel' || !i.isStringSelectMenu()) throw new Error('Ação de onboarding desconhecida.');
+      const result = await sendPanelToGuild(client, guildId, i.user.id, i.values[0]);
       const url = 'https://discord.com/channels/' + result.guild.id + '/' + result.channel.id + '/' + result.message.id;
       await i.editReply({ content: 'Painel enviado para **' + result.guild.name + '** em #' + result.channel.name + '. [Abrir painel](' + url + ')' });
     } catch (e) {
       await i.editReply({ content: 'Não consegui enviar o painel: ' + String(e.message || e).slice(0, 250) }).catch(() => {});
-    }
-    return true;
+    }    return true;
   }
 
   function attach(client) {
