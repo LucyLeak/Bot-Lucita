@@ -165,3 +165,8 @@ As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLe
 - A página **Moderação** concentra o controle da IA que sugere motivos e sua cota; isso não é um plano de IA para o bot.
 - `/ia`, `/banco` e `/sql` deixaram de ser comandos slash. O status do armazenamento pessoal aparece no comando pessoal `/status`.
 - Comandos pessoais são ocultos nas guildas por padrão e continuam restritos à proprietária em DM. Comandos de moderação recebem permissões padrão específicas do Discord.
+
+
+### Visibilidade dos comandos de moderação
+
+Os comandos de ação são exibidos conforme a permissão padrão correspondente do Discord: banimento, expulsão, castigo ou gerenciamento de mensagens. Comandos de histórico, notas, avisos e status usam **Moderate Members** como permissão padrão. Um administrador pode conceder acesso adicional a cargos/pessoas manualmente em **Configurações do servidor → Integrações → Lucita → Comandos**. O cadastro em Equipe autoriza a ação no bot, mas não substitui as permissões de visibilidade de comandos definidas pelo Discord.

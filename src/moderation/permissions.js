@@ -8,12 +8,12 @@ const COMMAND_PERMISSIONS = {
   kick: [PF.KickMembers],
   timeout: [PF.ModerateMembers],
   untimeout: [PF.ModerateMembers],
-  warn: [PF.ModerateMembers, PF.ManageMessages],
-  note: [PF.ModerateMembers, PF.ManageMessages],
+  warn: [PF.ModerateMembers],
+  note: [PF.ModerateMembers],
   purge: [PF.ManageMessages],
-  casos: [PF.BanMembers, PF.KickMembers, PF.ModerateMembers, PF.ManageMessages],
-  caso: [PF.BanMembers, PF.KickMembers, PF.ModerateMembers, PF.ManageMessages],
-  botstatus: [PF.BanMembers, PF.KickMembers, PF.ModerateMembers, PF.ManageMessages]
+  casos: [PF.ModerateMembers],
+  caso: [PF.ModerateMembers],
+  botstatus: [PF.ModerateMembers]
 };
 
 function createPermissions({ store, ownerIds = [] }) {

@@ -45,12 +45,12 @@ const DEFS = () => [
   mOpt(uOpt(cmd('kick', 'Expulsa um membro', PF.KickMembers))),
   mOpt(uOpt(cmd('timeout', 'Castigo (silencia por um tempo)', PF.ModerateMembers)).addStringOption(o => o.setName('duracao').setDescription('Ex.: 10m, 2h, 1d (máx. 28d)').setRequired(true))),
   mOpt(uOpt(cmd('untimeout', 'Remove o castigo', PF.ModerateMembers))),
-  mOpt(uOpt(cmd('warn', 'Dá um aviso (fica no histórico)', PF.ModerateMembers | PF.ManageMessages))),
-  uOpt(cmd('note', 'Anota algo sobre a pessoa (só a equipe vê)', PF.ModerateMembers | PF.ManageMessages)).addStringOption(o => o.setName('nota').setDescription('Anotação').setRequired(true).setMaxLength(400)),
+  mOpt(uOpt(cmd('warn', 'Dá um aviso (fica no histórico)', PF.ModerateMembers))),
+  uOpt(cmd('note', 'Anota algo sobre a pessoa (só a equipe vê)', PF.ModerateMembers)).addStringOption(o => o.setName('nota').setDescription('Anotação').setRequired(true).setMaxLength(400)),
   mOpt(cmd('purge', 'Apaga mensagens do canal', PF.ManageMessages).addIntegerOption(o => o.setName('quantidade').setDescription('1 a 100').setRequired(true).setMinValue(1).setMaxValue(100)).addUserOption(o => o.setName('usuario').setDescription('Só as dessa pessoa'))),
-  uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)', PF.BanMembers | PF.KickMembers | PF.ModerateMembers | PF.ManageMessages), false),
-  cmd('caso', 'Detalhes de um caso', PF.BanMembers | PF.KickMembers | PF.ModerateMembers | PF.ManageMessages).addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
-  cmd('botstatus', 'Status do bot e deste servidor', PF.BanMembers | PF.KickMembers | PF.ModerateMembers | PF.ManageMessages),
+  uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)', PF.ModerateMembers), false),
+  cmd('caso', 'Detalhes de um caso', PF.ModerateMembers).addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
+  cmd('botstatus', 'Status do bot e deste servidor', PF.ModerateMembers),
   cmd('config', 'Abre o painel de configuração deste servidor').setDefaultMemberPermissions(PF.ManageGuild),
 
 ];

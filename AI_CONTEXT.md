@@ -877,3 +877,8 @@ Esta seção descreve o comportamento atual e substitui referências antigas a `
 - Sem banco próprio do servidor, histórico e fatos da assistência ficam em RAM e expiram após 30 minutos de inatividade ou no reinício. Com banco próprio, histórico e até 25 fatos por membro são persistidos.
 - Os controles de IA e banco são autorizados ao proprietário do servidor (ou à proprietária global do bot); outros administradores podem ajustar opções gerais e o limite.
 - A validação desta alteração inclui análise sintática dos arquivos JS e revisão do diff. Continua pendente testar a entrega da DM, menus, modais, permissões de comandos e persistência com Discord/PostgreSQL reais no ambiente Termux.
+
+
+### Nota de permissões padrão dos comandos
+
+Os comandos de histórico, notas, avisos e status usam `Moderate Members` como permissão padrão do Discord. O uso de uma combinação OR de várias permissões em `default_member_permissions` não implementa um requisito "qualquer uma"; essa propriedade é um bitfield único. Administradores podem conceder exceções para cargos/pessoas em **Configurações do servidor → Integrações → Lucita → Comandos**. Os cadastros manuais da página Equipe continuam sendo verificados pelo bot, mas a visibilidade do slash command também precisa ser permitida pelo Discord.
