@@ -824,3 +824,15 @@ Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, ga
 - Execução aprovada: run `46602237103`, commit `8adcd07bfe30c49452a4d3d15498910f94ec217b6ec7ea9e127c7099d45bcead`.
 - Etapas aprovadas: download do source archive, `node --check` em todos os JavaScript, `bash -n start.sh` e validação JSON de `package.json`.
 - Isso confirma sintaxe estática no runner Ubuntu/Node 20, não comportamento em Discord ou Termux.
+
+
+## 21. Configuração centralizada — Fase 8 (2026-12-01)
+
+- `/setup`, `/ia`, `/banco` e `/sql` foram removidos do registro público de comandos. A configuração de servidor fica em `/config`; `/privacidade` permanece disponível aos membros.
+- Ao entrar em um servidor, o bot tenta identificar quem o adicionou pelo Audit Log e envia uma DM. A pessoa escolhe o servidor e depois o canal de texto que receberá o painel. A seleção é revalidada quanto a permissões.
+- A página Assistência de `/config` permite configurar/remover o provedor de IA e conectar/desconectar banco próprio usando modais. A URL e a resposta do provedor são validadas antes de salvar; chaves e URLs de banco são criptografadas pelo cofre.
+- As páginas Assistência e Moderação agora oferecem botões funcionais para suas ações principais.
+- A interface não apresenta mais plano básico versus plano IA. A assistência usa o provedor do servidor; a IA auxiliar de moderação depende da liberação da proprietária e de cota, sem bloqueio por tier.
+- Limites operacionais da assistência: 120 respostas por membro/hora, cooldown de 2,5 segundos e até 5 conversas simultâneas por servidor. A memória em RAM continua expirando após 30 minutos.
+- A abertura de `/config` evita uma consulta redundante ao nível da equipe antes da checagem de permissão administrativa.
+- Consulte `PHASE8_LOG.md` para escopo e validações pendentes. A CI de sintaxe e os testes reais no Discord/Termux precisam ser verificados antes do deploy.
