@@ -379,7 +379,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       const mine = e instanceof UserError;
       if (!mine) log('[mod] painel /config falhou:', e.message);
       const content = mine ? '❌ ' + e.message : '⚠️ Não consegui aplicar essa alteração. Abra /config novamente.';
-      if (i.deferred || i.replied) await i.followUp({ content, flags: EPH }).catch(() => {});
+      if (i.deferred) await i.editReply({ content }).catch(() => {});
+      else if (i.replied) await i.followUp({ content, flags: EPH }).catch(() => {});
       else await i.reply({ content, flags: EPH }).catch(() => {});
     }
     return true;
