@@ -2,7 +2,117 @@
 
 Bot de Discord em Node.js com Discord.js 14, organizado por domínios e executado no Termux por meio de `start.sh`.
 
-## Estrutura
+## Instalação rápida no Termux
+
+O jeito mais simples é copiar **a linha inteira abaixo**, colar no Termux e executar. Ela instala as ferramentas necessárias, baixa o repositório ou atualiza a pasta existente, prepara o ambiente e inicia o bot.
+
+```bash
+pkg update -y && pkg install -y git nodejs-lts tmux nano && D="$HOME/bot-lucita" && if [ -d "$D/.git" ]; then test "$(git -C "$D" branch --show-current)" = "main" && case "$(git -C "$D" remote get-url origin 2>/dev/null)" in *LucyLeak/Bot-Lucita*) git -C "$D" pull --ff-only origin main ;; *) echo "ERRO: a pasta existe como Git, mas não aponta para LucyLeak/Bot-Lucita."; exit 1 ;; esac; elif [ -d "$D" ]; then T="$HOME/.bot-lucita-clone-$$" && git clone --branch main https://github.com/LucyLeak/Bot-Lucita.git "$T" && cp -a "$T"/. "$D"/ && rm -rf "$T"; else git clone --branch main https://github.com/LucyLeak/Bot-Lucita.git "$D"; fi && cd "$D" && chmod +x start.sh && if [ ! -f .env ]; then cp .env.example .env && nano .env; fi && ./start.sh install && ./start.sh start
+```
+
+### O que esse comando faz
+
+1. Atualiza a lista de pacotes do Termux e instala Git, Node.js LTS, tmux e nano.
+2. Usa a pasta `$HOME/bot-lucita` como local de instalação.
+3. Se a pasta não existir, clona a branch `main` do GitHub.
+4. Se a pasta já for um clone deste repositório na branch `main`, baixa e aplica as atualizações com fast-forward. Alterações locais incompatíveis não são sobrescritas à força.
+5. Se a pasta existir, mas ainda não for um clone Git (por exemplo, uma instalação antiga feita por ZIP), baixa uma cópia Git temporária e atualiza os arquivos existentes por cima. Esse processo preserva arquivos locais que não vêm no repositório, incluindo `.env`, `data/`, `backups/` e `node_modules/`. Arquivos antigos que deixaram de existir no projeto não são apagados automaticamente.
+6. Cria o `.env` a partir de `.env.example` somente quando ainda não existe e abre o editor nano para configuração. Um `.env` já existente nunca é substituído por esse comando.
+7. Instala o comando `Lucitaaabot` no Termux e inicia o bot em uma sessão tmux.
+
+> **Importante:** não compartilhe seu `.env`. Ele contém o token do Discord e outras credenciais. O comando preserva o arquivo existente; faça também uma cópia de segurança própria antes de atualizações importantes.
+
+## Configuração inicial
+
+Na primeira instalação, o editor nano abrirá o arquivo `.env`. Preencha pelo menos:
+
+| Variável | O que colocar |
+| --- | --- |
+| `DISCORD_TOKEN` | Token do bot, obtido no Discord Developer Portal, na página **Bot** da aplicação. |
+| `OWNER_ID` | Seu ID numérico de usuário do Discord, com o Modo Desenvolvedor ativado para copiá-lo. |
+| `LUCITA_API_KEY` | Chave do gateway de IA. Se estiver vazia, o bot tenta ler `GATEWAY_KEY` em `~/.ecolucitaaa/gateway/keys.env`. |
+
+As demais opções estão comentadas em `.env.example`. Alguns detalhes importantes:
+
+- `SERVER_MODE=false` mantém os recursos de conversa em servidores desativados. Para ativá-los, altere para `SERVER_MODE=true`.
+- Com `SERVER_MODE=true`, habilite **Message Content Intent** em Discord Developer Portal → sua aplicação → **Bot** → **Privileged Gateway Intents**.
+- `ONLINE_WATCH=true` permite acompanhar presença. Para isso, habilite também **Presence Intent** no mesmo local. Se não quiser esse recurso, use `ONLINE_WATCH=false`.
+- `MASTER_KEY` é recomendada para proteger credenciais externas salvas pelo bot. Gere uma chave com:
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+  ```
+  Copie o resultado para `MASTER_KEY=` no `.env` e guarde-o em local seguro. Perder essa chave pode impedir a leitura de segredos criptografados.
+- Não ative `PRIVATE_SQL_ENABLED` sem configurar também um PostgreSQL privado e `PRIVATE_DATABASE_URL`. O padrão é desligado.
+
+No nano, salve com **Ctrl+O**, pressione **Enter** e saia com **Ctrl+X**. Depois disso, o comando de instalação continua e tenta iniciar o bot. Se você já tinha um `.env`, revise-o manualmente quando novas versões adicionarem opções.
+
+### Criar e convidar o bot no Discord
+
+1. Acesse [Discord Developer Portal](https://discord.com/developers/applications) e crie uma aplicação.
+2. Na seção **Bot**, adicione o bot e copie o token. Se o token já tiver sido exposto, gere outro antes de usar.
+3. Em **OAuth2 → URL Generator**, selecione os escopos `bot` e `applications.commands`.
+4. Selecione somente as permissões necessárias para as funções que pretende usar. Para moderação, o bot precisa das permissões correspondentes e de uma posição de cargo acima dos cargos que irá moderar.
+5. Abra o link gerado e adicione o bot ao servidor desejado.
+
+## Comandos do bot no Termux
+
+Depois da instalação, o comando global `Lucitaaabot` pode ser usado de qualquer diretório:
+
+| Comando | Ação |
+| --- | --- |
+| `Lucitaaabot` | Inicia o bot. |
+| `Lucitaaabot start` | Inicia o bot. |
+| `Lucitaaabot stop` | Para o bot. |
+| `Lucitaaabot restart` | Reinicia o bot. |
+| `Lucitaaabot status` | Mostra se está rodando e exibe as últimas linhas do log. |
+| `Lucitaaabot logs` | Acompanha os logs em tempo real. |
+| `Lucitaaabot update` | Atualiza pelo GitHub e reinicia. |
+
+Também é possível executar os mesmos comandos dentro da pasta do projeto usando `./start.sh`, por exemplo:
+
+```bash
+cd ~/bot-lucita
+./start.sh status
+./start.sh logs
+```
+
+Para sair da visualização contínua de logs, use **Ctrl+C**. Isso encerra a visualização, não necessariamente o bot que está rodando na sessão tmux.
+
+## Atualizar o bot
+
+A atualização recomendada é:
+
+```bash
+Lucitaaabot update
+```
+
+Ou, dentro da pasta:
+
+```bash
+./start.sh update
+```
+
+O atualizador:
+
+- exige um clone Git do repositório correto, na branch `main`;
+- recusa atualizar se houver alterações locais em arquivos versionados, para não apagá-las;
+- faz backup do `.env` em `$HOME/.lucitabot-backups/`;
+- baixa a versão nova com fast-forward, sem forçar sobrescrita;
+- instala as dependências e inicia o bot novamente.
+
+Se a instalação antiga foi feita por ZIP, use a **linha de instalação rápida** acima uma vez. Ela incorpora os metadados Git à pasta existente, preservando o `.env` e os dados locais. Depois disso, `Lucitaaabot update` poderá ser usado normalmente, desde que a cópia permaneça na branch `main` e sem alterações locais em arquivos versionados.
+
+## Solução de problemas
+
+- **"faltou o .env"**: entre em `~/bot-lucita`, copie `.env.example` para `.env` e preencha as variáveis obrigatórias.
+- **"DISCORD_TOKEN ausente"**: confira `DISCORD_TOKEN=` no `.env`.
+- **"OWNER_ID ausente/inválido"**: use seu ID numérico do Discord, não seu nome ou `@usuário`.
+- **"Sem chave do gateway"**: preencha `LUCITA_API_KEY` ou configure `GATEWAY_KEY` no arquivo de fallback indicado acima.
+- **O bot inicia e para**: execute `Lucitaaabot logs` e confira a mensagem de erro.
+- **Comandos não aparecem**: aguarde alguns instantes após o login; o bot registra os comandos de aplicação no Discord ao iniciar.
+- **Erro de permissão de moderação**: confira as permissões do bot e a hierarquia dos cargos no servidor.
+
+## Estrutura do projeto
 
 - `src/core/`: carregamento de ambiente e registro de comandos.
 - `src/moderation/`: moderação, permissões e painel administrativo.
@@ -26,27 +136,10 @@ Bot de Discord em Node.js com Discord.js 14, organizado por domínios e executad
 - [Log da Fase 6](PHASE6_LOG.md)
 - [Log da Fase 7](PHASE7_LOG.md)
 
-## Inicialização
-
-O bot exige Node.js 18 ou superior. Copie `.env.example` para `.env` e preencha os valores obrigatórios sem publicar credenciais. No Termux, use o procedimento existente:
-
-```bash
-./start.sh install
-./start.sh start
-```
-
-O script verifica se as dependências precisam ser instaladas novamente quando `package.json` muda. Depois que a branch de desenvolvimento for integrada à `main` e a instalação local for um clone Git limpo na branch `main`, a atualização poderá ser feita com:
-
-```bash
-./start.sh update
-```
-
-O comando de atualização não funciona em cópias que não sejam clones Git ou que não estejam na branch `main`. Ele preserva o `.env` e não modifica arquivos de dados ignorados pelo Git.
-
 ## Armazenamento privado opcional
 
-A assistência pessoal continua funcionando em armazenamento local por padrão. Para usar PostgreSQL privado, consulte a seção 18 de `AI_CONTEXT.md` e `PHASE6_LOG.md`. Não coloque credenciais reais no repositório.
+A assistência pessoal continua funcionando em armazenamento local por padrão. Para usar PostgreSQL privado, consulte a seção correspondente de `AI_CONTEXT.md` e `PHASE6_LOG.md`. Não coloque credenciais reais no repositório.
 
 ## Estado do projeto
 
-As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). A execução no Termux e a validação de runtime continuam pendentes.
+As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). A execução no Termux e a validação de runtime precisam ser verificadas no dispositivo que hospeda o bot.
