@@ -56,6 +56,16 @@ No nano, salve com **Ctrl+O**, pressione **Enter** e saia com **Ctrl+X**. Depois
 4. Selecione somente as permissões necessárias para as funções que pretende usar. Para moderação, o bot precisa das permissões correspondentes e de uma posição de cargo acima dos cargos que irá moderar.
 5. Abra o link gerado e adicione o bot ao servidor desejado.
 
+## Configuração em servidores Discord
+
+Quando a Lucita entra em um servidor, tenta identificar quem a adicionou pelo Audit Log e envia uma DM com as instruções. Na DM, a pessoa escolhe o servidor e depois um canal onde tenha acesso e onde a Lucita possa publicar mensagens e embeds. O assistente de configuração aparece nesse canal uma única vez.
+
+O assistente inicial começa com respostas desligadas, limite de 30 respostas por pessoa/hora, nenhuma IA de servidor configurada e sem banco próprio conectado. O servidor pode configurar URL HTTPS, modelo e chave da própria API em **Assistência**. A chave é validada e guardada criptografada. Não existe plano Básico/IA para a assistência. Sem banco próprio, o histórico da assistência fica temporário em RAM; com PostgreSQL próprio, os dados ficam persistidos no banco do servidor.
+
+Ao concluir, o assistente inicial remove seus próprios botões e não é enviado novamente. Para alterações futuras, use apenas **`/config`**. As páginas Assistência e Moderação têm controles para as opções disponíveis; credenciais e URLs são preenchidas em formulários privados, não em comandos slash. Os comandos técnicos antigos `/ia`, `/banco`, `/sql` e `/setup` não são mais registrados.
+
+Comandos pessoais da proprietária ficam ocultos nas guildas e são usados em DM. Comandos de moderação recebem permissões padrão do Discord para não aparecerem para membros sem as permissões correspondentes.
+
 ## Comandos do bot no Termux
 
 Depois da instalação, o comando global `Lucitaaabot` pode ser usado de qualquer diretório:
@@ -145,3 +155,13 @@ A assistência pessoal continua funcionando em armazenamento local por padrão. 
 ## Estado do projeto
 
 As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). A execução no Termux e a validação de runtime precisam ser verificadas no dispositivo que hospeda o bot.
+
+
+## Configuração e permissões
+
+- `/config` abre o painel persistente para proprietários e administradores do servidor com **Gerenciar servidor**.
+- `/setup` não é um comando slash. O assistente inicial é enviado por DM quando a Lucita entra no servidor e é concluído pelo botão no painel publicado.
+- IA, modelo, URL HTTPS e banco PostgreSQL próprio são administrados na página **Assistência**. A URL e a chave da IA são específicas do servidor e nunca são herdadas do gateway privado da proprietária do bot.
+- A página **Moderação** concentra o controle da IA que sugere motivos e sua cota; isso não é um plano de IA para o bot.
+- `/ia`, `/banco` e `/sql` deixaram de ser comandos slash. O status do armazenamento pessoal aparece no comando pessoal `/status`.
+- Comandos pessoais são ocultos nas guildas por padrão e continuam restritos à proprietária em DM. Comandos de moderação recebem permissões padrão específicas do Discord.

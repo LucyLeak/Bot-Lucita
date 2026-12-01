@@ -31,22 +31,26 @@ function parseDur(s) {                            // "30m", "2h", "1d" (de 5s a 
 const fmtDur = ms => ms >= UNITS.d ? `${Math.round(ms / UNITS.d)}d` : ms >= UNITS.h ? `${Math.round(ms / UNITS.h)}h` : `${Math.round(ms / UNITS.m)}min`;
 
 // ------------------------------------------------------------------ definição dos comandos
-const cmd = (n, d) => new SlashCommandBuilder().setName(n).setDescription(d).setDMPermission(false);
+const cmd = (n, d, permission = null) => {
+  const builder = new SlashCommandBuilder().setName(n).setDescription(d).setDMPermission(false);
+  if (permission !== null) builder.setDefaultMemberPermissions(permission);
+  return builder;
+};
 const uOpt = (b, req = true) => b.addUserOption(o => o.setName('usuario').setDescription('Pessoa').setRequired(req));
 const mOpt = b => b.addStringOption(o => o.setName('motivo').setDescription('Motivo (vazio = a IA escreve, se estiver ativa)').setMaxLength(400));
 
 const DEFS = () => [
-  mOpt(uOpt(cmd('ban', 'Bane um membro'))).addIntegerOption(o => o.setName('apagar_dias').setDescription('Apagar mensagens dos últimos N dias (0-7)').setMinValue(0).setMaxValue(7)),
-  mOpt(cmd('unban', 'Remove o banimento').addStringOption(o => o.setName('id').setDescription('ID do usuário').setRequired(true))),
-  mOpt(uOpt(cmd('kick', 'Expulsa um membro'))),
-  mOpt(uOpt(cmd('timeout', 'Castigo (silencia por um tempo)')).addStringOption(o => o.setName('duracao').setDescription('Ex.: 10m, 2h, 1d (máx. 28d)').setRequired(true))),
-  mOpt(uOpt(cmd('untimeout', 'Remove o castigo'))),
-  mOpt(uOpt(cmd('warn', 'Dá um aviso (fica no histórico)'))),
-  uOpt(cmd('note', 'Anota algo sobre a pessoa (só a equipe vê)')).addStringOption(o => o.setName('nota').setDescription('Anotação').setRequired(true).setMaxLength(400)),
-  mOpt(cmd('purge', 'Apaga mensagens do canal').addIntegerOption(o => o.setName('quantidade').setDescription('1 a 100').setRequired(true).setMinValue(1).setMaxValue(100)).addUserOption(o => o.setName('usuario').setDescription('Só as dessa pessoa'))),
-  uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)'), false),
-  cmd('caso', 'Detalhes de um caso').addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
-  cmd('botstatus', 'Status do bot e deste servidor'),
+  mOpt(uOpt(cmd('ban', 'Bane um membro', PF.BanMembers))).addIntegerOption(o => o.setName('apagar_dias').setDescription('Apagar mensagens dos últimos N dias (0-7)').setMinValue(0).setMaxValue(7)),
+  mOpt(cmd('unban', 'Remove o banimento', PF.BanMembers).addStringOption(o => o.setName('id').setDescription('ID do usuário').setRequired(true))),
+  mOpt(uOpt(cmd('kick', 'Expulsa um membro', PF.KickMembers))),
+  mOpt(uOpt(cmd('timeout', 'Castigo (silencia por um tempo)', PF.ModerateMembers)).addStringOption(o => o.setName('duracao').setDescription('Ex.: 10m, 2h, 1d (máx. 28d)').setRequired(true))),
+  mOpt(uOpt(cmd('untimeout', 'Remove o castigo', PF.ModerateMembers))),
+  mOpt(uOpt(cmd('warn', 'Dá um aviso (fica no histórico)', PF.ModerateMembers | PF.ManageMessages))),
+  uOpt(cmd('note', 'Anota algo sobre a pessoa (só a equipe vê)', PF.ModerateMembers | PF.ManageMessages)).addStringOption(o => o.setName('nota').setDescription('Anotação').setRequired(true).setMaxLength(400)),
+  mOpt(cmd('purge', 'Apaga mensagens do canal', PF.ManageMessages).addIntegerOption(o => o.setName('quantidade').setDescription('1 a 100').setRequired(true).setMinValue(1).setMaxValue(100)).addUserOption(o => o.setName('usuario').setDescription('Só as dessa pessoa'))),
+  uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)', PF.BanMembers | PF.KickMembers | PF.ModerateMembers | PF.ManageMessages), false),
+  cmd('caso', 'Detalhes de um caso', PF.BanMembers | PF.KickMembers | PF.ModerateMembers | PF.ManageMessages).addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
+  cmd('botstatus', 'Status do bot e deste servidor', PF.BanMembers | PF.KickMembers | PF.ModerateMembers | PF.ManageMessages),
   cmd('config', 'Abre o painel de configuração deste servidor').setDefaultMemberPermissions(PF.ManageGuild),
 
 ];
@@ -531,9 +535,8 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
         { name: 'Servidores', value: String(c.i.client.guilds.cache.size), inline: true },
         { name: 'Memória', value: `${Math.round(process.memoryUsage().rss / 1048576)} MB`, inline: true },
         { name: 'Armazenamento', value: store.kind || 'desconhecido', inline: true },
-        { name: 'Plano', value: g.tier === 'ai' ? 'com IA' : 'básico (sem IA)', inline: true },
         { name: 'Respostas nos canais', value: g.reply_mode ? 'ligadas' : 'desligadas', inline: true },
-        { name: 'IA de moderação', value: g.tier === 'ai' && g.mod_ai ? `ligada (${g.mod_ai_quota}/dia)` : 'desligada', inline: true },
+        { name: 'IA para motivos de moderação', value: g.mod_ai ? `ligada (${g.mod_ai_quota}/dia)` : 'desligada', inline: true },
         { name: 'Logs', value: g.log_channel ? `<#${g.log_channel}>` : 'sem canal definido', inline: true });
       return { embeds: [e] };
     } },
@@ -549,11 +552,17 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
     await i.deferReply({ flags: EPH }).catch(() => {});
     try {
       const gr = (await store.getGuild(i.guildId)) || await store.upsertGuild(i.guildId, { owner_id: i.guild.ownerId });
-      const lv = await levelOf(i);
-      if (i.commandName === 'config' && !canConfigure(i)) {
-        await i.editReply({ content: '🔒 Apenas o proprietário do servidor ou alguém com Administrador/Gerenciar servidor pode abrir esta configuração.' });
+      // /config depende apenas das permissões nativas: não consulta a lista de equipe.
+      // Isso evita uma leitura extra do armazenamento em cada abertura do painel.
+      if (i.commandName === 'config') {
+        if (!canConfigure(i)) {
+          await i.editReply({ content: '🔒 Apenas o proprietário do servidor ou alguém com Administrador/Gerenciar servidor pode abrir esta configuração.' });
+          return true;
+        }
+        await i.editReply({ ...(await configPanel(i.guild, gr, 'home', i.user.id)), allowedMentions: NOPING });
         return true;
       }
+      const lv = await levelOf(i);
       if (!lv || RANK[lv] < RANK[h.min]) {
         await i.editReply({ content: `🔒 Só ${h.min === 'admin' ? 'admins' : 'moderadores'} podem usar este comando.` });
       } else if (h.min === 'mod' && !await hasCommandPermission(i, i.commandName, lv)) {

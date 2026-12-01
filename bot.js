@@ -394,7 +394,8 @@ const personalCommands = [
   new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve')
 ]; 
 const commands = buildCommandRegistry({
-  personal: personalCommands.map(c => c.toJSON()),
+  // Comandos pessoais aparecem em DMs; nas guildas ficam ocultos para membros comuns.
+  personal: personalCommands.map(c => c.setDefaultMemberPermissions(0n).toJSON()),
   moderation: mod.commandsJSON(),
   assistant: assistant.commandsJSON()
 }, log);
@@ -446,6 +447,7 @@ client.on('interactionCreate', async i => {
       return void await i.editReply(`${r.ok ? `🟢 Gateway online (${Date.now() - t0}ms)` : `🔴 Gateway não respondeu (${r.status})`}\n` +
         `Modelo: \`${CFG.model}\` • ${c.messages} mensagens e ${c.facts} fatos guardados • ${c.pending} pendente(s)\n` +
         `Você: ${ownerStatus} • vigia de presença: ${CFG.watch ? 'ligado' : 'desligado'}\n` +
+        `Armazenamento pessoal: ${privateSqlReady ? 'PostgreSQL privado conectado' : 'arquivos locais'}\n` +
         `Autoconhecimento: ${self.brief()}\nBackup da memória: ${backup.brief()}\nConversa: ${chat.brief()}`);
     }
     if (cmd === 'pesquisar') return void await replyLong(i, await converse(ch, i.options.getString('pergunta', true), { model: `${CFG.model}:research` }));

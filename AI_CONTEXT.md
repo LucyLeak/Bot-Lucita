@@ -839,3 +839,41 @@ Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, ga
 - `SERVER_MODE=false` continua desativando mensagens e eventos de servidor; isso é intencional, não uma falha do assistente pessoal.
 
 Essas mudanças foram revisadas estaticamente no repositório. A validação de inicialização, Discord real e PostgreSQL ainda precisa ser feita no Termux, com backup prévio de `data/` e do banco.
+
+
+## 22. Configuração unificada e onboarding de uso único
+
+Esta seção descreve o comportamento atual e substitui referências antigas a `/setup`, `/ia`, `/banco`, `/sql` e comandos de configuração antigos nas seções históricas acima.
+
+### 22.1. Entrada de servidor
+
+- No evento `GuildCreate`, `src/configuration/onboarding.js` tenta identificar quem adicionou o bot por meio do Audit Log.
+- A pessoa recebe uma DM explicando os padrões e escolhe primeiro um servidor administrável e depois um canal de texto em que tenha acesso e no qual o bot possa visualizar, enviar mensagens e incorporar links.
+- O bot publica um assistente de configuração no canal selecionado. A publicação traz atalhos para Geral, Assistência, Moderação e Registros, além do botão **Concluir configuração**.
+- Ao concluir, `settings.onboarding.completedAt` é persistido e os componentes da mensagem inicial são removidos. O assistente não é enviado de novo. Alterações futuras são feitas em `/config`.
+- Se o Audit Log ou a DM não estiverem disponíveis, o bot publica uma orientação no canal padrão, quando possível. Nesse caso, um administrador abre `/config` manualmente.
+
+### 22.2. Painel permanente
+
+- `/config` é o único comando de configuração administrativa de servidores. Não existe mais comando slash `/setup`.
+- O painel consulta diretamente as permissões nativas de configuração e não faz a consulta adicional à lista de equipe para autorizar a abertura, reduzindo uma leitura do armazenamento.
+- **Assistência** configura, altera e remove o provedor de IA e o banco PostgreSQL próprio; alterna respostas e define o limite por membro/hora.
+- O provedor de IA exige URL HTTPS, nome exato do modelo e chave. A API é testada antes de salvar; a chave é criptografada. Uma chave vazia mantém a chave já guardada quando se altera URL/modelo.
+- O banco próprio exige PostgreSQL disponível no serviço central e `MASTER_KEY`. A URL é validada e criptografada. A troca de banco não migra dados antigos automaticamente.
+- **Moderação** controla a IA opcional de sugestão de motivos e a cota diária. Esse recurso é distinto da assistência de conversação e não depende de plano Básico/IA.
+- Não há planos Básico/IA aplicados à assistência. A configuração por servidor é baseada no provedor, banco e limite selecionados.
+
+### 22.3. Comandos e visibilidade
+
+- Removidos do registro de comandos slash: `/setup`, `/ia configurar|status|remover`, `/banco conectar|status|remover` e `/sql status`.
+- Comandos pessoais da proprietária recebem `default_member_permissions=0`: ficam ocultos para membros comuns em servidores e continuam disponíveis em DM, sujeitos à verificação de `OWNER_ID`.
+- Comandos de moderação recebem permissões padrão alinhadas à ação: Ban Members, Kick Members, Moderate Members ou Manage Messages. Histórico e status de moderação usam a união dessas permissões.
+- `/privacidade` continua disponível aos membros para consultar/apagar seus próprios dados.
+- O comando pessoal `/status` apresenta se a memória privada está usando PostgreSQL ou arquivos locais; não existe mais um comando público separado para esse estado.
+
+### 22.4. Limites e validação
+
+- O limite padrão da assistência é 30 respostas por pessoa a cada hora. O painel permite 10, 30, 60 ou 120; o runtime limita qualquer configuração a 120.
+- Sem banco próprio do servidor, histórico e fatos da assistência ficam em RAM e expiram após 30 minutos de inatividade ou no reinício. Com banco próprio, histórico e até 25 fatos por membro são persistidos.
+- Os controles de IA e banco são autorizados ao proprietário do servidor (ou à proprietária global do bot); outros administradores podem ajustar opções gerais e o limite.
+- A validação desta alteração inclui análise sintática dos arquivos JS e revisão do diff. Continua pendente testar a entrega da DM, menus, modais, permissões de comandos e persistência com Discord/PostgreSQL reais no ambiente Termux.
