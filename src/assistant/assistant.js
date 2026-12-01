@@ -162,8 +162,10 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
       ? Math.min(MAX_HOURLY, configuredLimit) : DEFAULT_HOURLY;
     if (hits.length >= hourlyLimit) { msg.react('🚫').catch(() => {}); return; }
     usage.set(key, [...hits, now]); last.set(key, now); busy.add(key); gBusy.set(g, (gBusy.get(g) || 0) + 1);
-    try { await respond(msg, prov); }
-    catch (e) {
+    try {
+      await respond(msg, prov);
+      lastErr.delete(g);
+    } catch (e) {
       lastErr.set(g, { at: Date.now(), msg: clip(String(e.message).split(prov.key).join('***'), 200) });
       log(`[ia] servidor ${g}: ${String(e.message).split(prov.key).join('***')}`);
       await msg.reply({ content: '⚠️ A IA deste servidor não respondeu agora. Tente de novo em instantes.', allowedMentions: NOPING }).catch(() => {});

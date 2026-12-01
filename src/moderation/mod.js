@@ -2,7 +2,7 @@
 /* Moderação, status e configuração por servidor (comandos slash).
  * Usa a interface do store (store-local.js agora; store-pg.js depois, com a mesma interface).
  * - Todo comando de moderação vira um "caso" numerado, é gravado no store e postado no canal de logs.
- * - Sem motivo: se o servidor tem plano "ai" e a IA de moderação liberada, o motivo é escrito a partir das
+ * - Sem motivo: se a IA de moderação foi liberada para o servidor, o motivo é escrito a partir das
  *   mensagens registradas da pessoa. A IA só REDIGE o motivo; quem decide e executa é sempre o moderador.
  * - Nenhum comando daqui mexe nos comandos que o bot.js já registra (só cria/atualiza os próprios).
  */
@@ -203,7 +203,7 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
           { name: 'Assistência nos canais', value: yes(gr.reply_mode), inline: true },
           { name: 'IA', value: ai.configured ? 'Configurada · ' + ai.model : 'Não configurada', inline: true },
           { name: 'URL do provedor', value: ai.configured ? ai.host : 'Aguardando URL HTTPS', inline: true },
-          { name: 'Banco da assistência', value: ownDb ? 'PostgreSQL próprio conectado' : 'Temporário em RAM', inline: true },
+          { name: 'Banco da assistência', value: ownDb ? 'PostgreSQL próprio conectado' : 'Temporário em RAM' + '\n' + dbHint, inline: true },
           { name: 'Limite por pessoa', value: hourly + ' respostas por hora', inline: true },
           { name: 'Memória', value: ownDb ? 'Histórico e até 25 fatos por pessoa salvos no banco do servidor.' : 'Temporária: expira após 30 minutos sem atividade ou quando o bot reinicia.' },
           { name: 'Último erro da IA', value: ai.lastError ? clip(ai.lastError.message, 900) + ' · ' + Math.max(0, Math.round((Date.now() - ai.lastError.at) / 60000)) + ' min atrás' : 'Nenhum erro registrado nesta sessão.' }
@@ -215,6 +215,9 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
           button('assistant-ai-remove', 'Remover IA', ButtonStyle.Danger).setDisabled(!ai.configured)
         ));
         const canDb = store.kind === 'pg' && !!(vault && vault.enabled) && typeof store.verifyGuildDb === 'function';
+        const dbHint = canDb
+          ? 'O PostgreSQL é opcional. Se conectado, histórico, fatos e registros do servidor usam esse banco.'
+          : 'A conexão fica indisponível até a proprietária do bot configurar DATABASE_URL e MASTER_KEY nesta instalação.';
         controls.push(row(
           button('assistant-db-open', ownDb ? 'Alterar banco PostgreSQL' : 'Conectar banco PostgreSQL', ButtonStyle.Primary).setDisabled(!canDb),
           button('assistant-db-remove', 'Remover banco próprio', ButtonStyle.Danger).setDisabled(!ownDb)

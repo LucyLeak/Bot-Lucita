@@ -11,6 +11,7 @@ const EPH = 64;
 
 function createOnboarding({ store, mod, log = () => {} }) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const sendingGuilds = new Set();
 
   async function memberFor(guild, userId) {
     return guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
@@ -116,42 +117,48 @@ function createOnboarding({ store, mod, log = () => {} }) {
   }
 
   async function sendPanelToGuild(client, guildId, channelId, userId) {
-    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
-    if (!guild) throw new Error('Não encontrei esse servidor entre os servidores em que estou.');
-    if (!await memberCanConfigure(guild, userId)) throw new Error('Você não tem mais permissão para configurar esse servidor.');
-    const current = await store.getGuild(guild.id);
-    const onboarding = current && current.settings && current.settings.onboarding || {};
-    if (onboarding.completedAt) {
-      throw new Error('A configuração inicial deste servidor já foi concluída. Use /config para alterar opções.');
+    if (sendingGuilds.has(guildId)) throw new Error('Já estou enviando a configuração inicial deste servidor. Evite selecionar o canal novamente.');
+    sendingGuilds.add(guildId);
+    try {
+      const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      if (!guild) throw new Error('Não encontrei esse servidor entre os servidores em que estou.');
+      if (!await memberCanConfigure(guild, userId)) throw new Error('Você não tem mais permissão para configurar esse servidor.');
+      const current = await store.getGuild(guild.id);
+      const onboarding = current && current.settings && current.settings.onboarding || {};
+      if (onboarding.completedAt) {
+        throw new Error('A configuração inicial deste servidor já foi concluída. Use /config para alterar opções.');
+      }
+      if (onboarding.messageId && onboarding.channelId) {
+        const existingUrl = 'https://discord.com/channels/' + guild.id + '/' + onboarding.channelId + '/' + onboarding.messageId;
+        throw new Error('O assistente inicial já foi enviado. Abra a mensagem existente: ' + existingUrl + '. Para continuar, use /config.');
+      }
+      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      if (!channel || !channel.isTextBased() || typeof channel.send !== 'function') {
+        throw new Error('O canal selecionado não existe ou não é um canal de texto.');
+      }
+      const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      const member = await memberFor(guild, userId);
+      const botPerms = me && channel.permissionsFor(me);
+      const userPerms = member && channel.permissionsFor(member);
+      if (!botPerms || !botPerms.has([PF.ViewChannel, PF.SendMessages, PF.EmbedLinks])) {
+        throw new Error('Não tenho permissão para visualizar, enviar mensagens e incorporar links nesse canal.');
+      }
+      if (!userPerms || !userPerms.has(PF.ViewChannel)) {
+        throw new Error('Você não tem acesso ao canal selecionado.');
+      }
+      const message = await channel.send({ content: 'Configuração inicial da Lucita para **' + guild.name + '**.', ...wizardPayload(guild) });
+      const latest = await store.getGuild(guild.id);
+      const old = latest && latest.settings && latest.settings.onboarding || {};
+      await store.upsertGuild(guild.id, {
+        owner_id: guild.ownerId,
+        settings: { ...(latest && latest.settings || {}), onboarding: {
+          ...old, status: 'setup-sent', channelId: channel.id, messageId: message.id, sentAt: Date.now()
+        } }
+      });
+      return { guild, channel, message };
+    } finally {
+      sendingGuilds.delete(guildId);
     }
-    if (onboarding.messageId && onboarding.channelId) {
-      const existingUrl = 'https://discord.com/channels/' + guild.id + '/' + onboarding.channelId + '/' + onboarding.messageId;
-      throw new Error('O assistente inicial já foi enviado. Abra a mensagem existente: ' + existingUrl + '. Para continuar, use /config.');
-    }
-    const channel = await guild.channels.fetch(channelId).catch(() => null);
-    if (!channel || !channel.isTextBased() || typeof channel.send !== 'function') {
-      throw new Error('O canal selecionado não existe ou não é um canal de texto.');
-    }
-    const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
-    const member = await memberFor(guild, userId);
-    const botPerms = me && channel.permissionsFor(me);
-    const userPerms = member && channel.permissionsFor(member);
-    if (!botPerms || !botPerms.has([PF.ViewChannel, PF.SendMessages, PF.EmbedLinks])) {
-      throw new Error('Não tenho permissão para visualizar, enviar mensagens e incorporar links nesse canal.');
-    }
-    if (!userPerms || !userPerms.has(PF.ViewChannel)) {
-      throw new Error('Você não tem acesso ao canal selecionado.');
-    }
-    const message = await channel.send({ content: 'Configuração inicial da Lucita para **' + guild.name + '**.', ...wizardPayload(guild) });
-    const latest = await store.getGuild(guild.id);
-    const old = latest && latest.settings && latest.settings.onboarding || {};
-    await store.upsertGuild(guild.id, {
-      owner_id: guild.ownerId,
-      settings: { ...(latest && latest.settings || {}), onboarding: {
-        ...old, status: 'setup-sent', channelId: channel.id, messageId: message.id, sentAt: Date.now()
-      } }
-    });
-    return { guild, channel, message };
   }
 
   async function notifyInviter(client, guild, inviter) {
