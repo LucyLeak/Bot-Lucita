@@ -166,7 +166,9 @@ function createOnboarding({ store, mod, log = () => {} }) {
     if (!manageable.some(x => x.id === guild.id)) {
       throw new Error('Quem adicionou a Lucita não tem permissão para administrar o servidor.');
     }
-    const options = manageable.slice(0, 25).map(g => ({
+    // Sempre deixa o servidor recém-adicionado visível, mesmo que a pessoa administre mais de 25 servidores.
+    const ordered = [guild, ...manageable.filter(g => g.id !== guild.id)];
+    const options = ordered.slice(0, 25).map(g => ({
       label: g.name.slice(0, 100),
       value: g.id,
       description: g.id === guild.id ? 'Servidor onde a Lucita acabou de entrar' : 'Outro servidor que você administra'
