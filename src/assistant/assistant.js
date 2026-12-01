@@ -20,7 +20,8 @@ const MAX_TURNS = 8;             // trocas lembradas em RAM
 const HIST_ROWS = 12;            // mensagens lidas do banco por conversa
 const FACT_CAP = 25;
 const COOLDOWN = 6000;           // entre mensagens do mesmo membro
-const HOURLY = 30;               // respostas por membro por hora (protege a API do dono do servidor)
+const DEFAULT_HOURLY = 30;       // respostas por membro por hora (ajustável no painel)
+const MAX_HOURLY = 120;
 const GUILD_PARALLEL = 3;        // conversas simultâneas por servidor
 
 class UserError extends Error {}
@@ -31,19 +32,12 @@ const cleanName = s => String(s || '').replace(/[\r\n<>@`*_~|\\]/g, ' ').replace
 const DEFS = () => {
   const c = (n, d) => new SlashCommandBuilder().setName(n).setDescription(d).setDMPermission(false);
   return [
-    c('ia', 'IA deste servidor (só o dono do servidor)')
-      .addSubcommand(s => s.setName('configurar').setDescription('Define a SUA IA (qualquer API compatível com chat/completions)')
-        .addStringOption(o => o.setName('url').setDescription('Endereço https da API, ex.: https://api.exemplo.com/v1').setRequired(true).setMaxLength(300))
-        .addStringOption(o => o.setName('modelo').setDescription('Nome do modelo').setRequired(true).setMaxLength(120))
-        .addStringOption(o => o.setName('chave').setDescription('Chave da API (fica criptografada e nunca é mostrada)').setRequired(true).setMaxLength(400)))
-      .addSubcommand(s => s.setName('status').setDescription('Mostra como a IA e a memória estão neste servidor'))
-      .addSubcommand(s => s.setName('remover').setDescription('Remove a IA configurada')),
     c('privacidade', 'O que o assistente guarda sobre você neste servidor')
       .addSubcommand(s => s.setName('ver').setDescription('Mostra o que está guardado e onde'))
       .addSubcommand(s => s.setName('apagar').setDescription('Apaga suas anotações e conversas com o assistente'))
   ];
 };
-const OWN = new Set(['ia', 'privacidade']);
+const OWN = new Set(['privacidade']);
 
 function createAssistant({ store, vault = null, log = () => {}, ownerId = '', post = netsafe.safePost, parseHttps = netsafe.parseHttps }) {
   const ram = new Map();           // `${g}:${u}:${ch}` → { turns: [{role, content}], at }
@@ -52,7 +46,7 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
   const busy = new Set();          // `${g}:${u}` em andamento
   const gBusy = new Map();         // g → conversas em andamento
   const hinted = new Map();        // g → quando avisamos que falta configurar a IA
-  const lastErr = new Map();       // g → { at, msg } (só o dono do servidor vê, em /ia status)
+  const lastErr = new Map();       // g → { at, msg } (visível no painel de configuração)
 
   // ---------------------------------------------------------------- IA do servidor
   async function providerFor(g) {
@@ -157,13 +151,16 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     if (!prov) {
       if (Date.now() - (hinted.get(g) || 0) > 10 * 60000) {
         hinted.set(g, Date.now());
-        await msg.reply({ content: 'Ainda não tenho uma IA configurada neste servidor. Quem é dono do servidor pode ligar com `/ia configurar`.', allowedMentions: NOPING }).catch(() => {});
+        await msg.reply({ content: 'Ainda não tenho uma IA configurada neste servidor. Quem é dono do servidor pode configurar em `/config` → Assistência.', allowedMentions: NOPING }).catch(() => {});
       }
       return;
     }
     const now = Date.now(), hits = (usage.get(key) || []).filter(t => now - t < 3600000);
     if (busy.has(key) || now - (last.get(key) || 0) < COOLDOWN || (gBusy.get(g) || 0) >= GUILD_PARALLEL) { msg.react('⏳').catch(() => {}); return; }
-    if (hits.length >= HOURLY) { msg.react('🚫').catch(() => {}); return; }
+    const configuredLimit = Number(gr.settings && gr.settings.assistant_hourly_limit);
+    const hourlyLimit = Number.isInteger(configuredLimit) && configuredLimit >= 1
+      ? Math.min(MAX_HOURLY, configuredLimit) : DEFAULT_HOURLY;
+    if (hits.length >= hourlyLimit) { msg.react('🚫').catch(() => {}); return; }
     usage.set(key, [...hits, now]); last.set(key, now); busy.add(key); gBusy.set(g, (gBusy.get(g) || 0) + 1);
     try { await respond(msg, prov); }
     catch (e) {
@@ -178,38 +175,6 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
   const guardOwner = i => { if (!isServerOwner(i)) fail('Só o dono do servidor mexe na IA do servidor.'); };
 
   const RUN = {
-    async ia(i) {
-      guardOwner(i);
-      const sub = i.options.getSubcommand(), g = i.guildId;
-      if (sub === 'remover') {
-        const ok = await store.delProvider('guild', g);
-        if (ok) await store.logEvent({ guild_id: g, kind: 'ia.remove', actor_id: i.user.id });
-        return ok ? '✅ IA removida. O bot deixa de conversar neste servidor (a moderação continua).' : 'Este servidor não tinha IA configurada.';
-      }
-      if (sub === 'status') {
-        const p = await store.getProvider('guild', g), gr = await store.getGuild(g), own = await store.getGuildDb(g), e = lastErr.get(g);
-        let host = '';
-        if (p) { try { host = new URL(p.base_url).hostname; } catch { host = '?'; } }
-        return [
-          p ? `🤖 IA: **${p.model}** em ${host} (chave guardada criptografada)` : '🤖 IA: não configurada (`/ia configurar`)',
-          `💬 Respostas nos canais: ${gr && gr.reply_mode ? 'ligadas' : 'desligadas (`/config respostas:true`)'}`,
-          `🧠 Memória dos membros: ${own ? 'no banco deste servidor (anotações e histórico por membro)' : 'só na conversa (nada é salvo). Para guardar, use `/banco conectar`'}`,
-          e ? `⚠️ Último erro (${Math.round((Date.now() - e.at) / 60000)} min atrás): ${e.msg}` : ''
-        ].filter(Boolean).join('\n');
-      }
-      // configurar
-      if (!vault || !vault.enabled) fail('O dono do bot ainda não configurou a MASTER_KEY, então não posso guardar sua chave com segurança.');
-      let n; try { n = normalizeBase(i.options.getString('url', true)); } catch (e) { fail(`URL inválida: ${clip(e.message, 100)}. Use um endereço https público, como https://api.exemplo.com/v1`); }
-      const model = i.options.getString('modelo', true).trim(), key = i.options.getString('chave', true).trim();
-      try { await callModel({ base: n.base, model, key }, [{ role: 'user', content: 'Responda apenas: ok' }], { maxTokens: 16, timeoutMs: 30000 }); }
-      catch (e) { fail(`Não consegui falar com essa IA: ${clip(String(e.message).split(key).join('***'), 160)}`); }
-      await store.setProvider('guild', g, { base_url: n.base, model, key_enc: vault.enc(key) });
-      await store.logEvent({ guild_id: g, kind: 'ia.configure', actor_id: i.user.id, payload: { host: n.host, model } });
-      lastErr.delete(g);
-      const own = await store.getGuildDb(g);
-      return `✅ IA configurada: **${model}** em ${n.host}. A chave fica criptografada e nunca é mostrada.\nLigue as respostas com \`/config respostas:true\`. Memória dos membros: ${own ? 'no banco do servidor' : 'só na conversa, sem salvar nada (use `/banco conectar` para guardar)'}.`;
-    },
-
     async privacidade(i) {
       const g = i.guildId, u = i.user.id, sub = i.options.getSubcommand();
       if (sub === 'apagar') {
@@ -262,7 +227,66 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     return out;
   }
 
-  return { attach, onMessage, onInteraction, commandsJSON, owns: name => OWN.has(name) };
+  async function getConfig(guildId) {
+    const [provider, ownDb] = await Promise.all([
+      store.getProvider('guild', guildId),
+      store.getGuildDb(guildId)
+    ]);
+    let host = '';
+    if (provider) {
+      try { host = new URL(provider.base_url).hostname; } catch { host = 'URL inválida'; }
+    }
+    const error = lastErr.get(String(guildId));
+    return {
+      configured: !!provider,
+      model: provider ? provider.model : '',
+      host,
+      persistent: !!ownDb,
+      databaseVerifiedAt: ownDb ? ownDb.verified_at : null,
+      lastError: error ? { at: error.at, message: error.msg } : null
+    };
+  }
+
+  async function configureProvider(guildId, { url, model, key, actorId }) {
+    if (!vault || !vault.enabled) fail('A proprietária do bot ainda precisa configurar MASTER_KEY para guardar chaves com segurança.');
+    const normalized = normalizeBase(url);
+    const modelName = String(model || '').trim();
+    if (!modelName || modelName.length > 120) fail('Informe um nome de modelo válido.');
+    const existing = await store.getProvider('guild', guildId);
+    let secret = String(key || '').trim();
+    if (!secret && existing) {
+      try { secret = vault.dec(existing.key_enc); }
+      catch { fail('Não consegui abrir a chave já salva. Informe uma nova chave da API.'); }
+    }
+    if (!secret) fail('Informe a chave da API. Ela será armazenada criptografada.');
+    try {
+      await callModel({ base: normalized.base, model: modelName, key: secret },
+        [{ role: 'user', content: 'Responda apenas: ok' }], { maxTokens: 16, timeoutMs: 30000 });
+    } catch (e) {
+      const safe = String(e.message || e).split(secret).join('[chave oculta]');
+      fail('Não consegui validar essa IA: ' + clip(safe, 160));
+    }
+    await store.setProvider('guild', guildId, {
+      base_url: normalized.base, model: modelName, key_enc: vault.enc(secret)
+    });
+    await store.logEvent({ guild_id: guildId, kind: 'ia.configure', actor_id: actorId, payload: { host: normalized.host, model: modelName } });
+    lastErr.delete(String(guildId));
+    return { host: normalized.host, model: modelName };
+  }
+
+  async function removeProvider(guildId, actorId) {
+    const removed = await store.delProvider('guild', guildId);
+    if (removed) {
+      await store.logEvent({ guild_id: guildId, kind: 'ia.remove', actor_id: actorId });
+      lastErr.delete(String(guildId));
+    }
+    return removed;
+  }
+
+  return {
+    attach, onMessage, onInteraction, commandsJSON, getConfig, configureProvider, removeProvider,
+    owns: name => OWN.has(name)
+  };
 }
 
 module.exports = { createAssistant };
