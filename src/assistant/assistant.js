@@ -10,8 +10,8 @@
  *  - Cada membro enxerga só o próprio histórico e as próprias anotações. /privacidade mostra e apaga.
  */
 const { SlashCommandBuilder, Events } = require('discord.js');
-const { clip, splitMessage, stripReasoning } = require('./lib');
-const netsafe = require('./netsafe');
+const { clip, splitMessage, stripReasoning } = require('../shared/lib');
+const netsafe = require('../shared/netsafe');
 
 const EPH = 64;
 const NOPING = { parse: [], repliedUser: false };

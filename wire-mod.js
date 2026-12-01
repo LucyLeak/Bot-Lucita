@@ -23,11 +23,11 @@ try {
   const _dir = typeof dataDir === 'string' ? dataDir : require('path').join(__dirname, 'data');
   const _ask = typeof ask === 'function' ? ask : null;
   if (!_ask) _log('[mod] aviso: não achei a função "ask" do modelo; motivos escritos por IA ficam desligados');
-  const _vault = require('./crypto').createVault(process.env.MASTER_KEY);
-  const _store = require('./store').createStore({ dir: _dir, vault: _vault, log: _log });
+  const _vault = require('./src/personal/crypto').createVault(process.env.MASTER_KEY);
+  const _store = require('./src/storage/store').createStore({ dir: _dir, vault: _vault, log: _log });
   const _owners = String(process.env.OWNER_IDS || process.env.OWNER_ID || process.env.DONO_ID || '').split(/[,\\s]+/).filter(Boolean);
   if (!_owners.length) _log('[mod] aviso: defina OWNER_ID=<seu id do Discord> no .env (sem isso você não altera plano/IA de moderação)');
-  require('./mod').createMod({ store: _store, vault: _vault, ask: _ask, log: _log, ownerIds: _owners, dataDir: _dir }).attach(client);
+  require('./src/moderation/mod').createMod({ store: _store, vault: _vault, ask: _ask, log: _log, ownerIds: _owners, dataDir: _dir }).attach(client);
 } catch (e) { console.log('[mod] ❌ não liguei a moderação:', e.message); }
 ${END}
 `;
@@ -46,7 +46,8 @@ if (undo) {
   process.exit(0);
 }
 
-const need = ['mod.js', 'store.js', 'store-local.js', 'crypto.js', 'lib.js'].filter(f => !fs.existsSync(path.join(path.dirname(file), f)));
+const base = path.dirname(file);
+const need = ['src/moderation/mod.js', 'src/storage/store.js', 'src/storage/store-local.js', 'src/personal/crypto.js', 'src/shared/lib.js'].filter(f => !fs.existsSync(path.join(base, f)));
 if (need.length) { console.error(`faltam na pasta do bot: ${need.join(', ')}. Copie e rode de novo.`); process.exit(1); }
 
 if (!has) fs.copyFileSync(file, `${file}.bak`);          // o backup é sempre o arquivo ORIGINAL, nunca o já modificado

@@ -486,3 +486,319 @@ Antes de codificar:
 ---
 
 **Resumo em uma frase:** Bot-Lucita é uma assistente pessoal privada para Discord, com memória, presença e autoconhecimento, combinada a uma plataforma opcional de assistência e moderação multi-servidor, com provedores de IA e armazenamento isolados por servidor.
+
+---
+
+## 13. Atualização estrutural — Fase 1 (2026-12-01)
+
+Esta seção descreve a organização introduzida na branch `phase-1/estrutura-modular`. Ela prevalece sobre referências antigas a módulos na raiz que tenham sido movidos.
+
+### 13.1. Estrutura atual
+
+- `bot.js`: permanece na raiz como ponto de entrada usado por `start.sh` e por `package.json`.
+- `start.sh`: permanece inalterado na raiz; continua executando `node bot.js`.
+- `wire-mod.js`: permanece na raiz porque seu fluxo de manutenção localiza `bot.js` ao lado dele. Seus imports e verificações de existência foram atualizados para a nova estrutura.
+- `src/moderation/mod.js`: sistema de moderação.
+- `src/assistant/assistant.js`: assistente disponibilizada aos servidores.
+- `src/personal/`: `backup.js`, `chat.js`, `crypto.js`, `memory.js`, `profile.js` e `self.js`, referentes à experiência pessoal e seus recursos.
+- `src/storage/`: `store.js`, `store-local.js`, `store-pg.js`, `data.sql` e `registry.sql`.
+- `src/shared/`: `lib.js` e `netsafe.js`.
+
+### 13.2. Compatibilidade e caminhos
+
+Os imports internos foram atualizados para os novos caminhos. `bot.js`, `package.json` e `start.sh` mantêm o ponto de entrada atual, sem mudança de stack ou dependências.
+
+Os arquivos SQL foram movidos junto de `store-pg.js`, pois o módulo os carrega relativamente a `__dirname`. Não mova esses arquivos separadamente sem atualizar o carregamento SQL.
+
+O utilitário `wire-mod.js` continua na raiz e agora valida/carrega os módulos em `src/`. Se a estrutura for alterada novamente, atualize tanto o bloco que ele injeta quanto a lista de arquivos exigidos.
+
+### 13.3. Autoconhecimento do código
+
+`src/personal/self.js` agora percorre diretórios internos para continuar indexando os módulos reorganizados. O scanner ignora diretórios de dependências, dados e artefatos de build, além de continuar aplicando as regras existentes de seleção e redação de segredos.
+
+### 13.4. Limites desta fase
+
+Esta fase é estrutural. Não implementa o novo painel `/config`, onboarding por DM, novas permissões, alteração de hierarquia, remoção funcional de `/staff`, nem mudanças no modelo de armazenamento. Esses itens pertencem às fases seguintes.
+
+A existência da branch não significa que o código foi validado no Termux. Antes de integrar em produção, execute as verificações estáticas e os testes de inicialização no ambiente real, com backup dos dados e do código.
+
+---
+
+## 14. Atualização de arquitetura — Fase 2 (2026-12-01)
+
+A Fase 2 organiza responsabilidades do núcleo e formaliza o contrato de armazenamento. As alterações estão na branch `phase-1/estrutura-modular`.
+
+### 14.1. Núcleo
+
+- `src/core/env.js`: carregamento do `.env`, sem sobrescrever variáveis que já existam no processo.
+- `src/core/command-registry.js`: composição dos comandos pessoais, de moderação e da assistente dos servidores em uma lista única.
+- `bot.js` importa esses serviços, mas continua na raiz como entrypoint.
+- O registro de comandos agora detecta nomes duplicados com definições diferentes e interrompe a montagem com erro explícito; definições idênticas são deduplicadas.
+- O encerramento por SIGINT/SIGTERM tenta fechar o armazenamento antes de encerrar o processo.
+
+### 14.2. Contrato de armazenamento
+
+`src/storage/store.js` agora valida os métodos obrigatórios que os módulos consumidores utilizam e torna `init()` e `close()` idempotentes. O método `verifyGuildDb()` permanece específico/opcional do PostgreSQL, pois a implementação local não conecta bancos externos.
+
+A seleção atual foi preservada:
+- Com `DATABASE_URL`: PostgreSQL.
+- Sem `DATABASE_URL`: armazenamento local JSON/JSONL.
+
+Não houve alteração de schema, diretório de dados, provedor selecionado ou variáveis de ambiente.
+
+### 14.3. Separação de dados e limites
+
+Os dados multi-servidor continuam isolados por `guild_id`, e os dados do assistente por `guild_id` e `user_id`, conforme as implementações existentes. Esta fase não migra dados pessoais para PostgreSQL e não cria ainda um banco privado da dona/allowlist de usuários. Essa integração deve ser implementada junto da fase de assistência pessoal, com variáveis de ambiente próprias e sem reaproveitar a conexão de dados públicos dos servidores.
+
+O comando de conexão de banco de terceiros continua limitado ao banco informado pelo próprio servidor; não deve ser confundido com acesso ao banco privado da dona do bot.
+
+### 14.4. Correções de caminho
+
+O import de utilitários em `src/moderation/mod.js` foi normalizado para `../shared/lib`, evitando referência redundante à raiz.
+
+### 14.5. Limites de validação
+
+O trabalho foi realizado diretamente na branch remota, sem execução no Termux e sem acesso ao `.env` ou aos dados de produção. Não declarar inicialização, conexão PostgreSQL ou comportamento Discord validados em runtime até executar a checklist local.
+
+---
+
+## 15. Atualização de configuração — Fase 3 (2026-12-01)
+
+Esta seção substitui a descrição anterior de `/setup`, `/config` e `/staff` no snapshot antigo.
+
+### 15.1. Painel interativo
+
+- `/config` agora não recebe opções: abre um painel efêmero com páginas.
+- `/setup` abre o mesmo painel, como atalho para a configuração inicial.
+- Páginas disponíveis:
+  - Geral: alternar respostas nos canais e registro de mensagens; escolher retenção.
+  - Moderação: exibir permissões ausentes do bot, explicar detecção automática e hierarquia.
+  - Equipe: adicionar cargos ou pessoas como moderadores adicionais e remover cadastros manuais.
+  - Registros: escolher ou remover o canal de logs.
+  - Assistência: mostrar se a IA do servidor está configurada e o modo de persistência; a configuração de credenciais continua em `/ia configurar`.
+  - Proprietária: visível somente para IDs em `ownerIds`; permite alterar plano, liberação da IA de moderação e cota diária.
+- Os componentes usam IDs com prefixo `lucita:config:`. O handler verifica a autorização em cada interação, inclusive depois de o painel já estar aberto.
+- As alterações são persistidas no store e registradas como eventos `config.edit`, `staff.add` ou `staff.remove`.
+
+### 15.2. Autorização de configuração
+
+Para abrir e usar `/config` e `/setup`, a pessoa precisa ser:
+- proprietária do servidor;
+- possuir `Administrator` ou `ManageGuild` no servidor; ou
+- ser a proprietária global do bot.
+
+Cadastros manuais de staff, mesmo que antigos estejam marcados como admin, não substituem as permissões nativas exigidas para configurar o servidor. A autorização para executar comandos de moderação continua seguindo `levelOf()` e sua hierarquia atual.
+
+### 15.3. Equipe e compatibilidade
+
+- O comando slash `/staff` foi removido do conjunto registrado.
+- O gerenciamento de cadastros manuais de moderadores foi transferido para a página Equipe de `/config`.
+- O painel permite adicionar até cinco cargos ou pessoas por seleção; os cadastros novos recebem nível `mod`.
+- Cadastros manuais antigos permanecem no armazenamento e continuam sendo considerados por `levelOf()`. A página Equipe permite removê-los. Cadastros antigos com nível admin são identificados como admin.
+- Administradores/moderadores com permissões nativas do Discord continuam sendo detectados automaticamente.
+
+### 15.4. Limites desta fase
+
+- A página Assistência é informativa; credenciais e provedor continuam sendo configurados por `/ia configurar`.
+- A conexão de banco de dados próprio de um servidor continua no comando `/banco`.
+- Onboarding por DM ainda não foi implementado.
+- Não houve migração de dados nem alteração de schema.
+- A implementação foi feita sem execução no Termux e sem teste com componentes reais do Discord. Validar compatibilidade dos builders e interações na versão efetivamente instalada de discord.js antes do deploy.
+
+---
+
+## 16. Atualização de onboarding — Fase 4 (2026-12-01)
+
+### 16.1. Módulo
+
+- `src/configuration/onboarding.js` implementa o fluxo de entrada de novos servidores.
+- `bot.js` instancia `createOnboarding({ store, mod, log })` e registra os listeners.
+- O módulo reutiliza `mod.configPayload(guild, actorId)` para enviar o mesmo painel administrativo usado por `/config`.
+
+### 16.2. Identificação de quem adicionou o bot
+
+- Ao receber `GuildCreate`, o módulo consulta Audit Log usando o tipo `AuditLogEvent.BotAdd`.
+- Procura uma entrada cujo alvo seja o próprio bot e cujo registro tenha menos de 10 minutos.
+- Faz até três tentativas com intervalo curto para tolerar atraso na atualização do Audit Log.
+- A consulta depende da permissão `ViewAuditLog`.
+- `GuildCreate` não fornece diretamente o usuário que convidou o bot; nunca assumir que `guild.ownerId` é o convidante.
+
+### 16.3. DM e seleção de servidor
+
+- Quando o convidante é identificado e ainda pode configurar o servidor, recebe uma DM com opção para enviar o painel ao servidor recém-adicionado.
+- A DM também oferece seleção de outros servidores em que essa pessoa possua `ManageGuild`, `Administrator` ou seja proprietária.
+- A lista de seleção é limitada a 25 opções por limite do Discord.
+- Ao selecionar um servidor, a autorização é verificada novamente antes de enviar o painel.
+
+### 16.4. Envio ao servidor e fallback
+
+- O painel é enviado ao canal de sistema, se o bot puder visualizar, enviar mensagens e incorporar links; caso contrário, procura um canal de texto/anúncios com essas permissões.
+- O painel é público, mas cada interação revalida `canConfigure()`; usuários sem permissão recebem uma resposta privada de acesso negado.
+- Se o Audit Log não estiver disponível, o convidante não puder ser validado ou a DM falhar, o módulo tenta publicar uma orientação simples no canal disponível, direcionando administradores a `/config`.
+- O estado de onboarding é salvo em `guilds.settings.onboarding` para evitar repetir mensagens em eventos duplicados.
+
+### 16.5. Limites
+
+- O onboarding não executa configuração automaticamente; somente apresenta o painel e permite que uma pessoa autorizada inicie as alterações.
+- Não armazena tokens ou credenciais na mensagem de boas-vindas.
+- Não houve alteração de schema SQL: o estado fica no campo `settings` já existente.
+- Não foi testado com Audit Log real, DM fechada ou servidor Termux. A validação em ambiente de teste continua obrigatória.
+
+---
+
+## 17. Atualização de permissões de moderação — Fase 5 (2026-12-01)
+
+### 17.1. Permissões por ação
+
+A classificação geral `levelOf()` continua identificando owner/admin/mod, mas cada comando de moderação agora também verifica a permissão nativa específica do Discord.
+
+| Comando | Permissão nativa exigida |
+|---|---|
+| `/ban`, `/unban` | Ban Members |
+| `/kick` | Kick Members |
+| `/timeout`, `/untimeout` | Moderate Members |
+| `/purge` | Manage Messages |
+| `/warn`, `/note` | Moderate Members ou Manage Messages |
+| `/casos`, `/caso`, `/botstatus` | Pelo menos uma permissão de moderação |
+
+Proprietário do servidor, Administrador, Gerenciar servidor e proprietária global do bot mantêm acesso administrativo. Cadastros manuais feitos na página Equipe são uma autorização explícita adicional de moderação e continuam permitindo os comandos de moderação.
+
+### 17.2. Hierarquia
+
+A verificação de posição de cargos agora se aplica também a administradores que não sejam o proprietário do servidor, e não apenas ao nível mod. O proprietário do servidor e a proprietária global do bot mantêm a exceção de confiança existente. O bot ainda depende da própria hierarquia de cargos para executar a ação no Discord.
+
+### 17.3. Organização
+
+- Criado `src/moderation/permissions.js` para concentrar classificação, autorização de configuração e autorização por comando.
+- `src/moderation/mod.js` consome essa política e mantém os handlers de negócio.
+- A autorização de `/config` e `/setup` continua restrita a proprietário do servidor, `ManageGuild`, `Administrator` ou proprietária global do bot.
+- O módulo busca o objeto GuildMember quando a interação não contém o cache de cargos esperado.
+
+### 17.4. Limites
+
+- Não foram alterados nomes de comandos públicos de moderação.
+- Não foi alterada a hierarquia de níveis armazenados.
+- Cadastros manuais antigos continuam válidos.
+- Nenhuma dependência, variável de ambiente ou schema foi alterado.
+- Não foi possível testar no Discord/Termux; validar todos os casos de permissões antes do deploy.
+
+---
+
+## 18. Atualização de assistência e armazenamento privado — Fase 6 (2026-12-01)
+
+### 18.1. Objetivo e separação
+
+A assistência pessoal pode persistir sua memória em um PostgreSQL privado, separado do armazenamento multi-servidor. O provedor é opcional e fica desligado por padrão. A assistência pública dos servidores continua usando o store público existente.
+
+### 18.2. Variáveis novas do `.env`
+
+Estas variáveis foram implementadas, mas **não foram adicionadas ao `.env` de produção**:
+
+```env
+PRIVATE_SQL_ENABLED=false
+PRIVATE_DATABASE_URL=postgresql://usuario:senha@127.0.0.1:5432/lucita_private
+PRIVATE_SQL_ALLOWED_USERS=ID_DISCORD_1,ID_DISCORD_2
+```
+
+- `PRIVATE_SQL_ENABLED`: ativa a persistência privada quando `true`, `1` ou `on`.
+- `PRIVATE_DATABASE_URL`: conexão PostgreSQL exclusiva para os dados privados.
+- `PRIVATE_SQL_ALLOWED_USERS`: IDs Discord separados por vírgula. `OWNER_ID` é autorizado automaticamente.
+- Se a opção estiver ativa sem URL ou com IDs inválidos, a configuração é rejeitada.
+- Se `DATABASE_URL` também estiver configurada, o bot recusa a mesma combinação host/porta/banco para evitar misturar o banco multi-servidor com o banco privado.
+
+Para PostgreSQL executando no próprio Termux/celular, a URL pode apontar para `127.0.0.1`, desde que exista um servidor PostgreSQL local configurado e em execução. O bot não instala nem inicia o servidor PostgreSQL.
+
+### 18.3. Implementação
+
+- `src/storage/private-store.js`: provedor privado PostgreSQL, com allowlist e métodos parametrizados.
+- `src/storage/private.sql`: tabelas `private_memory_state`, `private_memory_messages`, `private_memory_facts` e `private_memory_reminders`.
+- `src/personal/memory.js`: continua mantendo o cache síncrono usado pelo restante da assistência, mas agora pode espelhar mensagens, fatos, lembretes e estado no provedor privado.
+- Na primeira inicialização com SQL habilitado e banco vazio, os arquivos locais existentes são copiados para o banco.
+- Quando já há dados privados no banco, eles são carregados e espelhados nos arquivos locais, que continuam sendo usados pelo backup existente.
+- Falhas de gravação SQL são registradas; a memória local continua funcionando e tenta sincronizar o snapshot completo após uma falha ou no encerramento.
+- O encerramento tenta sincronizar a fila, fecha a conexão privada e depois fecha o armazenamento multi-servidor.
+
+### 18.4. Autorização
+
+- A conexão privada não é passada para `src/assistant/assistant.js` nem para módulos públicos de servidores.
+- O escopo da memória pessoal atual usa `OWNER_ID`.
+- `PRIVATE_SQL_ALLOWED_USERS` autoriza o acesso ao provedor privado e ao comando `/sql status`; o comando apenas confirma conectividade e autorização.
+- Não existe execução de SQL arbitrário por comandos ou pela IA. O provedor expõe somente operações pré-definidas e parametrizadas.
+- A assistência pessoal continua restrita ao proprietário; permitir que outras pessoas usem conversas pessoais exigirá instâncias de memória separadas por usuário e regras adicionais de privacidade.
+
+### 18.5. Dependência e Termux
+
+- `pg` foi declarado em `package.json` (`^8.13.1`). O código já possuía um adaptador PostgreSQL, mas a dependência não estava declarada.
+- `start.sh` agora executa `npm install --no-audit --no-fund` quando `package.json` é mais recente que `node_modules/.package-lock.json`, ou quando as dependências ainda não estão instaladas. Isso permite instalar `pg` na próxima inicialização após atualizar os arquivos.
+- Nenhum comando novo de atualização do repositório foi criado.
+- Nenhum valor de conexão ou ID autorizado foi colocado no repositório.
+
+### 18.6. Limites e validação
+
+- Não foi testada conexão PostgreSQL local no Termux.
+- Não foi alterado o `.env` real.
+- O PostgreSQL local precisa ser instalado/configurado separadamente no celular.
+- As operações SQL usam parâmetros; não há endpoint de consulta SQL livre.
+- A memória local permanece como espelho/backup. Em caso de falha SQL, a sincronização será tentada novamente, mas é necessário validar a recuperação após interrupções abruptas.
+- A versão efetivamente instalada do Node, npm e pg não foi verificada.
+
+---
+
+## 19. Auditoria final e atualização do Termux — Fase 7 (2026-12-01)
+
+### 19.1. Verificações estáticas feitas remotamente
+
+- Conferidos todos os imports relativos dos módulos JavaScript da árvore atual; não foram encontrados caminhos relativos sem arquivo correspondente.
+- Conferida a lista `REQUIRED_METHODS` do facade de armazenamento contra os métodos presentes nos stores local e PostgreSQL; os métodos obrigatórios foram encontrados nos dois provedores.
+- Corrigida a serialização do espelho JSONL da memória para usar quebras de linha reais, não os caracteres literais `\\n`.
+- A inicialização do PostgreSQL privado foi movida para antes do login no Discord, evitando que eventos pessoais concorrentes sobrescrevam a memória durante a hidratação.
+- O fallback de intents fecha os pools antes de iniciar o processo filho.
+- A validação de IDs de allowlist só ocorre quando o SQL privado está habilitado, permitindo manter placeholders no `.env` enquanto a opção estiver desligada.
+
+Essas verificações são estáticas. Não equivalem a `node --check`, testes de integração ou execução no Termux.
+
+### 19.2. CI de sintaxe
+
+Foi adicionado `.github/workflows/syntax.yml`. Em pushes e pull requests, o workflow:
+- executa `node --check` em todos os arquivos JavaScript;
+- executa `bash -n start.sh`;
+- valida o JSON de `package.json`.
+
+O workflow não inicia o bot, não conecta ao Discord e não testa PostgreSQL. Verificar o resultado da execução no GitHub Actions antes da integração.
+
+### 19.3. Atualizador Termux
+
+`start.sh update` foi adicionado com as seguintes proteções:
+- exige Git e uma cópia que seja clone Git;
+- exige branch `main`;
+- exige remote `origin` correspondente a `LucyLeak/Bot-Lucita`;
+- recusa `.env` versionado;
+- recusa alterações em arquivos versionados;
+- faz cópia do `.env` para `$HOME/.lucitabot-backups/`;
+- executa `git fetch origin main` e somente `git merge --ff-only origin/main`;
+- instala dependências e reinicia o bot após atualização bem-sucedida;
+- em falha de fetch/merge, tenta iniciar a versão anterior; se a instalação de dependências falhar, mantém o bot parado para evitar execução incompleta.
+
+O comando só deve ser usado depois que a branch de desenvolvimento estiver integrada à `main` e a pasta do Termux for um clone Git limpo nessa branch. Ele não converte automaticamente uma pasta criada por download manual em clone Git.
+
+### 19.4. Proteção de dados
+
+- `.gitignore` agora ignora `data/` e `backups/`, além de `.env` e `node_modules/`.
+- `README.md` apresenta a arquitetura e aponta para os logs de cada fase.
+- `PROJECT_STATUS.md` resume as fases, variáveis privadas, validação pendente e condições de merge.
+- Nenhuma credencial real, ID de usuário autorizado ou arquivo `.env` foi adicionado.
+
+### 19.5. Estado de integração
+
+A branch `phase-1/estrutura-modular` contém as fases 1 a 7. A `main` deve ser atualizada somente após:
+1. workflow de sintaxe aprovado;
+2. revisão final do diff;
+3. confirmação de que a proprietária aceita integrar sem teste local no Termux, ou validação manual posterior.
+
+Não declarar o bot pronto para produção apenas com CI de sintaxe.
+
+
+
+### 19.6. Modelo de ambiente
+
+Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, gateway, presença, dados locais, armazenamento multi-servidor e SQL privado. Ele não contém tokens, IDs reais ou connection strings. A instalação deve copiar o modelo para `.env` e preencher os valores necessários; nunca versionar o `.env` real.

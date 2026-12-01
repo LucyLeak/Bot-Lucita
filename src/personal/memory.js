@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { clip, BM25, zonedToMs, fmtLocal, nowLocal, stripReasoning, norm } = require('./lib');
+const { clip, BM25, zonedToMs, fmtLocal, nowLocal, stripReasoning, norm } = require('../shared/lib');
 
 const RULES = `REGRAS DE RESPOSTA:
 - Responda somente com a resposta final. Nunca mostre raciocínio, rascunho, análise passo a passo nem tags de pensamento.
@@ -14,7 +14,7 @@ const RULES = `REGRAS DE RESPOSTA:
   <recado>texto</recado> entrega a mensagem na próxima vez que o dono ficar online.
 - Use as tags só quando fizer sentido ou quando o dono pedir, e confirme em linguagem natural o que registrou.`;
 
-function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 3500 }) {
+function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 3500, log = () => {} }) {
   fs.mkdirSync(dir, { recursive: true });
   const FILE = {
     msgs: path.join(dir, 'messages.jsonl'), facts: path.join(dir, 'facts.json'),
@@ -23,11 +23,29 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
   const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
   const writeJSON = (f, v) => { const t = `${f}.tmp`; fs.writeFileSync(t, JSON.stringify(v, null, 1)); fs.renameSync(t, f); };
 
-  const state = Object.assign({ nextFact: 1, nextRem: 1, lastGreet: 0, cutoff: {} }, readJSON(FILE.state, {}));
-  const saveState = () => writeJSON(FILE.state, state);
+  const DEFAULT_STATE = { nextFact: 1, nextRem: 1, lastGreet: 0, cutoff: {} };
+  const state = Object.assign({}, DEFAULT_STATE, readJSON(FILE.state, {}));
+  let persistence = null, persistenceUserId = '', persistenceQueue = Promise.resolve(), persistenceError = null;
+  function schedulePersistence(method, value) {
+    if (!persistence) return;
+    const copy = value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
+    persistenceQueue = persistenceQueue.then(async () => {
+      if (persistenceError) {
+        await persistence.replaceMemory(persistenceUserId, localSnapshot());
+        persistenceError = null;
+        log('[private-sql] sincronização completa recuperou alterações locais pendentes');
+      }
+      await persistence[method](persistenceUserId, copy);
+    }).catch(e => {
+      persistenceError = e;
+      log('[private-sql] falha ao persistir ' + method + ': ' + e.message);
+    });
+  }
+  const saveState = () => { writeJSON(FILE.state, state); schedulePersistence('saveState', state); };
 
   // ---------- mensagens (nada é apagado)
-  const MSGS = [], msgIdx = new BM25(), recent = new Map();
+  const MSGS = [], recent = new Map();
+  let msgIdx = new BM25();
   function ingest(rec) {
     rec.id = MSGS.length; MSGS.push(rec); msgIdx.add(rec.id, rec.text);
     const a = recent.get(rec.ch) || []; a.push(rec);
@@ -51,12 +69,14 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
   function logMsg(ch, role, text) {
     const rec = ingest({ t: Date.now(), ch, role, text });
     fs.appendFileSync(FILE.msgs, JSON.stringify({ t: rec.t, ch, role, text }) + '\n');
+    schedulePersistence('saveMessage', rec);
     return rec;
   }
   function opMsg(op, rec, text) {
     if (!rec || rec.id == null) return;
     if (op === 'del') rec.deleted = true; else rec.text = text;
     try { fs.appendFileSync(FILE.msgs, JSON.stringify({ t: Date.now(), op, ref: rec.id, text }) + '\n'); } catch { /* sem disco: vale só até reiniciar */ }
+    schedulePersistence('saveMessage', rec);
   }
   const lastMessages = (ch, n, role) => (recent.get(ch) || []).filter(m => !m.deleted && (!role || m.role === role)).slice(-n).map(m => m.text);
   function windowFor(ch) {
@@ -84,13 +104,13 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
     if (FACTS.some(f => norm(f.text).replace(/\s+/g, ' ') === key)) return null;
     const f = { id: state.nextFact++, t: Date.now(), text: t };
     FACTS.push(f); factIdx.add(f.id, f.text);
-    writeJSON(FILE.facts, FACTS); saveState();
+    writeJSON(FILE.facts, FACTS); saveState(); schedulePersistence('saveFact', f);
     return f;
   }
   function delFact(id) {
     const n = FACTS.length; FACTS = FACTS.filter(f => f.id !== id);
     if (FACTS.length === n) return false;
-    rebuildFacts(); writeJSON(FILE.facts, FACTS); return true;
+    rebuildFacts(); writeJSON(FILE.facts, FACTS); schedulePersistence('deleteFact', id); return true;
   }
 
   // ---------- lembretes (kind: 'time') e recados (kind: 'online')
@@ -98,14 +118,14 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
   const saveRems = () => writeJSON(FILE.rems, REMS);
   function addRem(kind, text, due = null) {
     const r = { id: state.nextRem++, kind, due, text: clip(String(text).trim(), 800), done: false, created: Date.now() };
-    REMS.push(r); saveRems(); saveState();
+    REMS.push(r); saveRems(); saveState(); schedulePersistence('saveReminder', r);
     return r;
   }
   const pending = () => REMS.filter(r => !r.done);
   const dueReminders = (now = Date.now()) => REMS.filter(r => !r.done && r.kind === 'time' && r.due <= now);
   const pendingOnline = () => REMS.filter(r => !r.done && r.kind === 'online');
-  function markDone(id) { const r = REMS.find(x => x.id === id); if (r) { r.done = true; saveRems(); } return !!r; }
-  function cancelRem(id) { const r = REMS.find(x => x.id === id && !x.done); if (!r) return false; r.done = true; saveRems(); return true; }
+  function markDone(id) { const r = REMS.find(x => x.id === id); if (r) { r.done = true; saveRems(); schedulePersistence('saveReminder', r); } return !!r; }
+  function cancelRem(id) { const r = REMS.find(x => x.id === id && !x.done); if (!r) return false; r.done = true; saveRems(); schedulePersistence('saveReminder', r); return true; }
 
   // ---------- montagem do contexto
   function pickFacts(query) {
@@ -167,6 +187,58 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
     return { text: t, notes };
   }
 
+
+  function localSnapshot() {
+    return {
+      state: { ...state },
+      messages: MSGS.map(m => ({ id: m.id, t: m.t, ch: m.ch, role: m.role, text: m.text, deleted: !!m.deleted })),
+      facts: FACTS.map(f => ({ ...f })),
+      reminders: REMS.map(r => ({ ...r }))
+    };
+  }
+
+  function restoreSnapshot(snapshot) {
+    MSGS.length = 0; recent.clear(); msgIdx = new BM25();
+    for (const m of snapshot.messages || []) ingest({ t: Number(m.t), ch: String(m.ch), role: String(m.role), text: String(m.text), deleted: !!m.deleted });
+    FACTS = (snapshot.facts || []).map(f => ({ ...f })); rebuildFacts();
+    REMS.length = 0; (snapshot.reminders || []).forEach(r => REMS.push({ ...r }));
+    Object.keys(state).forEach(k => delete state[k]);
+    Object.assign(state, DEFAULT_STATE, snapshot.state || {});
+  }
+
+  function mirrorSnapshotToDisk() {
+    fs.writeFileSync(FILE.msgs, MSGS.map(m => JSON.stringify({ t: m.t, ch: m.ch, role: m.role, text: m.text, deleted: !!m.deleted })).join('\n') + (MSGS.length ? '\n' : ''));
+    writeJSON(FILE.facts, FACTS);
+    writeJSON(FILE.rems, REMS);
+    writeJSON(FILE.state, state);
+  }
+
+  async function usePersistence(adapter, userId) {
+    if (!adapter) return 'local';
+    await adapter.init();
+    const loaded = await adapter.loadMemory(String(userId));
+    if (loaded) {
+      restoreSnapshot(loaded);
+      mirrorSnapshotToDisk();
+      log('[private-sql] memória carregada do PostgreSQL');
+    } else {
+      await adapter.replaceMemory(String(userId), localSnapshot());
+      log('[private-sql] memória local inicial copiada para PostgreSQL');
+    }
+    persistence = adapter;
+    persistenceUserId = String(userId);
+    persistenceError = null;
+    return loaded ? 'postgresql' : 'migrated-local-to-postgresql';
+  }
+
+  async function flushPersistence() {
+    await persistenceQueue;
+    if (persistenceError && persistence) {
+      await persistence.replaceMemory(persistenceUserId, localSnapshot());
+      persistenceError = null;
+    }
+  }
+
   function searchAll(q) {
     const f = factIdx.search(q, 5).map(h => FACTS.find(x => x.id === h.id)).filter(Boolean);
     const m = msgIdx.search(q, 5).map(h => MSGS[h.id]).filter(x => x && !x.deleted);
@@ -176,7 +248,8 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
   return {
     state, saveState, tz, logMsg, windowFor, lastMessages, editMsg: (r, t) => opMsg('edit', r, t), dropMsg: r => opMsg('del', r), clearContext, buildSystem, processReply, searchAll,
     addFact, delFact, listFacts: () => FACTS.slice(), addRem, pending, dueReminders, pendingOnline, markDone, cancelRem,
-    counts: () => ({ messages: MSGS.length, facts: FACTS.length, pending: pending().length })
+    counts: () => ({ messages: MSGS.length, facts: FACTS.length, pending: pending().length }),
+    usePersistence, flushPersistence
   };
 }
 
