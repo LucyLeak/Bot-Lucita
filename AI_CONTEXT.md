@@ -644,3 +644,41 @@ Cadastros manuais de staff, mesmo que antigos estejam marcados como admin, não 
 - Não houve alteração de schema SQL: o estado fica no campo `settings` já existente.
 - Não foi testado com Audit Log real, DM fechada ou servidor Termux. A validação em ambiente de teste continua obrigatória.
 
+---
+
+## 17. Atualização de permissões de moderação — Fase 5 (2026-12-01)
+
+### 17.1. Permissões por ação
+
+A classificação geral `levelOf()` continua identificando owner/admin/mod, mas cada comando de moderação agora também verifica a permissão nativa específica do Discord.
+
+| Comando | Permissão nativa exigida |
+|---|---|
+| `/ban`, `/unban` | Ban Members |
+| `/kick` | Kick Members |
+| `/timeout`, `/untimeout` | Moderate Members |
+| `/purge` | Manage Messages |
+| `/warn`, `/note` | Moderate Members ou Manage Messages |
+| `/casos`, `/caso`, `/botstatus` | Pelo menos uma permissão de moderação |
+
+Proprietário do servidor, Administrador, Gerenciar servidor e proprietária global do bot mantêm acesso administrativo. Cadastros manuais feitos na página Equipe são uma autorização explícita adicional de moderação e continuam permitindo os comandos de moderação.
+
+### 17.2. Hierarquia
+
+A verificação de posição de cargos agora se aplica também a administradores que não sejam o proprietário do servidor, e não apenas ao nível mod. O proprietário do servidor e a proprietária global do bot mantêm a exceção de confiança existente. O bot ainda depende da própria hierarquia de cargos para executar a ação no Discord.
+
+### 17.3. Organização
+
+- Criado `src/moderation/permissions.js` para concentrar classificação, autorização de configuração e autorização por comando.
+- `src/moderation/mod.js` consome essa política e mantém os handlers de negócio.
+- A autorização de `/config` e `/setup` continua restrita a proprietário do servidor, `ManageGuild`, `Administrator` ou proprietária global do bot.
+- O módulo busca o objeto GuildMember quando a interação não contém o cache de cargos esperado.
+
+### 17.4. Limites
+
+- Não foram alterados nomes de comandos públicos de moderação.
+- Não foi alterada a hierarquia de níveis armazenados.
+- Cadastros manuais antigos continuam válidos.
+- Nenhuma dependência, variável de ambiente ou schema foi alterado.
+- Não foi possível testar no Discord/Termux; validar todos os casos de permissões antes do deploy.
+

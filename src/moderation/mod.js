@@ -6,7 +6,8 @@
  *   mensagens registradas da pessoa. A IA só REDIGE o motivo; quem decide e executa é sempre o moderador.
  * - Nenhum comando daqui mexe nos comandos que o bot.js já registra (só cria/atualiza os próprios).
  */
-const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits: PF, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType } = require('discord.js');
+const { createPermissions } = require('./permissions');
 const { clip, fmtLocal, stripReasoning } = require('../shared/lib');
 
 const EPH = 64;                                   // flag "ephemeral" (só quem usou vê)
@@ -60,30 +61,17 @@ const DEFS = () => [
 function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true }) {
   const owners = new Set(ownerIds.map(String));
 
-  async function levelOf(i) {
-    if (owners.has(i.user.id)) return 'owner';
-    if (i.guild.ownerId === i.user.id || i.memberPermissions.has(PF.Administrator) || i.memberPermissions.has(PF.ManageGuild)) return 'admin';
-    let lv = null;
-    const member = i.member && i.member.roles && i.member.roles.cache ? i.member : await i.guild.members.fetch(i.user.id).catch(() => null);
-    for (const s of await store.listStaff(i.guildId)) {
-      const hit = s.subject_type === 'user' ? s.subject_id === i.user.id : !!member && member.roles.cache.has(s.subject_id);
-      if (hit) { if (s.level === 'admin') return 'admin'; lv = 'mod'; }
-    }
-    if (!lv && i.memberPermissions.any([PF.BanMembers, PF.KickMembers, PF.ModerateMembers, PF.ManageMessages])) lv = 'mod';
-    return lv;
-  }
-
-  function canConfigure(i) {
-    return owners.has(i.user.id) || i.guild.ownerId === i.user.id ||
-      !!(i.memberPermissions && (i.memberPermissions.has(PF.Administrator) || i.memberPermissions.has(PF.ManageGuild)));
-  }
+  const permissions = createPermissions({ store, ownerIds });
+  const { levelOf, canConfigure, hasCommandPermission, memberFor } = permissions;
 
   async function guard(c, user) {                 // regras comuns: não agir em si, no bot, no dono, nem em cargo igual/maior
     if (user.id === c.i.user.id) fail('Você não pode fazer isso com você mesmo.');
     if (user.id === c.i.client.user.id) fail('Nem pensar 😅');
     if (user.id === c.guild.ownerId) fail('O dono do servidor está fora do alcance.');
     const m = await c.guild.members.fetch(user.id).catch(() => null);
-    if (m && c.lv === 'mod' && c.i.user.id !== c.guild.ownerId && c.i.member.roles.highest.comparePositionTo(m.roles.highest) <= 0) {
+    const actor = await memberFor(c.i);
+    if (m && actor && c.i.user.id !== c.guild.ownerId && c.lv !== 'owner' &&
+      actor.roles.highest.comparePositionTo(m.roles.highest) <= 0) {
       fail('Essa pessoa tem cargo igual ou acima do seu.');
     }
     return m;
@@ -472,8 +460,13 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         await i.editReply({ content: '🔒 Apenas o proprietário do servidor ou alguém com Administrador/Gerenciar servidor pode abrir esta configuração.' });
         return true;
       }
-      if (!lv || RANK[lv] < RANK[h.min]) await i.editReply({ content: `🔒 Só ${h.min === 'admin' ? 'admins' : 'moderadores'} podem usar este comando.` });
-      else await i.editReply({ ...(await h.run({ i, gr, lv, guild: i.guild, o: i.options })), allowedMentions: NOPING });
+      if (!lv || RANK[lv] < RANK[h.min]) {
+        await i.editReply({ content: `🔒 Só ${h.min === 'admin' ? 'admins' : 'moderadores'} podem usar este comando.` });
+      } else if (h.min === 'mod' && !await hasCommandPermission(i, i.commandName, lv)) {
+        await i.editReply({ content: '🔒 Sua permissão do Discord não autoriza esta ação específica. Verifique se você possui a permissão necessária ou peça ao administrador para adicionar você à equipe no painel /config.' });
+      } else {
+        await i.editReply({ ...(await h.run({ i, gr, lv, guild: i.guild, o: i.options })), allowedMentions: NOPING });
+      }
     } catch (e) {
       const mine = e instanceof UserError;
       if (!mine) log(`[mod] /${i.commandName} falhou:`, e.message);
