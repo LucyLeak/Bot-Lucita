@@ -1,0 +1,9 @@
+{
+  "name": "lucita-discord-bot",
+  "version": "1.0.0",
+  "description": "Bot de Discord que usa o Lucitaaasys Unified Gateway",
+  "main": "bot.js",
+  "scripts": { "start": "node bot.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "discord.js": "^14.16.3" }
+}
