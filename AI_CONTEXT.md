@@ -486,3 +486,38 @@ Antes de codificar:
 ---
 
 **Resumo em uma frase:** Bot-Lucita é uma assistente pessoal privada para Discord, com memória, presença e autoconhecimento, combinada a uma plataforma opcional de assistência e moderação multi-servidor, com provedores de IA e armazenamento isolados por servidor.
+
+---
+
+## 13. Atualização estrutural — Fase 1 (2026-12-01)
+
+Esta seção descreve a organização introduzida na branch `phase-1/estrutura-modular`. Ela prevalece sobre referências antigas a módulos na raiz que tenham sido movidos.
+
+### 13.1. Estrutura atual
+
+- `bot.js`: permanece na raiz como ponto de entrada usado por `start.sh` e por `package.json`.
+- `start.sh`: permanece inalterado na raiz; continua executando `node bot.js`.
+- `wire-mod.js`: permanece na raiz porque seu fluxo de manutenção localiza `bot.js` ao lado dele. Seus imports e verificações de existência foram atualizados para a nova estrutura.
+- `src/moderation/mod.js`: sistema de moderação.
+- `src/assistant/assistant.js`: assistente disponibilizada aos servidores.
+- `src/personal/`: `backup.js`, `chat.js`, `crypto.js`, `memory.js`, `profile.js` e `self.js`, referentes à experiência pessoal e seus recursos.
+- `src/storage/`: `store.js`, `store-local.js`, `store-pg.js`, `data.sql` e `registry.sql`.
+- `src/shared/`: `lib.js` e `netsafe.js`.
+
+### 13.2. Compatibilidade e caminhos
+
+Os imports internos foram atualizados para os novos caminhos. `bot.js`, `package.json` e `start.sh` mantêm o ponto de entrada atual, sem mudança de stack ou dependências.
+
+Os arquivos SQL foram movidos junto de `store-pg.js), pois o módulo os carrega relativamente a `__dirname`. Não mova esses arquivos separadamente sem atualizar o carregamento SQL.
+
+O utilitário `wire-mod.js` continua na raiz e agora valida/carrega os módulos em `src/`. Se a estrutura for alterada novamente, atualize tanto o bloco que ele injeta quanto a lista de arquivos exigidos.
+
+### 13.3. Autoconhecimento do código
+
+`src/personal/self.js` agora percorre diretórios internos para continuar indexando os módulos reorganizados. O scanner ignora diretórios de dependências, dados e artefatos de build, além de continuar aplicando as regras existentes de seleção e redação de segredos.
+
+### 13.4. Limites desta fase
+
+Esta fase é estrutural. Não implementa o novo painel `/config`, onboarding por DM, novas permissões, alteração de hierarquia, remoção funcional de `/staff`, nem mudanças no modelo de armazenamento. Esses itens pertencem às fases seguintes.
+
+A existência da branch não significa que o código foi validado no Termux. Antes de integrar em produção, execute as verificações estáticas e os testes de inicialização no ambiente real, com backup dos dados e do código.

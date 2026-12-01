@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { BM25, norm, clip, fmtLocal } = require('./lib');
+const { BM25, norm, clip, fmtLocal } = require('../shared/lib');
 
 const WANT = /\.(js|json|sh)$/i;
 const SKIP = /^(package-lock\.json|\.env.*|keys\.env|.*\.log)$/i;
@@ -83,15 +83,25 @@ function createSelf({ root, dataDir, tz, log = () => {}, enabled = true, onChang
 
   function scan() {
     const out = [];
-    let names = [];
-    try { names = fs.readdirSync(root); } catch { return out; }
-    for (const name of names.sort()) {
-      if (!WANT.test(name) || SKIP.test(name)) continue;
-      try {
-        const file = path.join(root, name), s = fs.statSync(file);
-        if (s.isFile() && s.size <= MAX_FILE) out.push({ name, file, key: `${s.mtimeMs}:${s.size}` });
-      } catch { /* sumiu no meio */ }
+    const ignoredDirs = new Set(['.git', 'node_modules', 'data', 'coverage', 'dist', 'build']);
+    function walk(dir) {
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (entry.isDirectory()) {
+          if (!ignoredDirs.has(entry.name)) walk(path.join(dir, entry.name));
+          continue;
+        }
+        if (!entry.isFile() || !WANT.test(entry.name) || SKIP.test(entry.name)) continue;
+        const file = path.join(dir, entry.name);
+        const name = path.relative(root, file).split(path.sep).join('/');
+        try {
+          const s = fs.statSync(file);
+          if (s.size <= MAX_FILE) out.push({ name, file, key: `${s.mtimeMs}:${s.size}` });
+        } catch { /* sumiu no meio */ }
+      }
     }
+    try { walk(root); } catch { return out; }
     return out;
   }
 

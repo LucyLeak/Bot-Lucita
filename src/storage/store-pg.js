@@ -11,7 +11,7 @@ const path = require('path');
 const net = require('net');
 const dns = require('dns').promises;
 const { Pool } = require('pg');
-const { isPrivateIp } = require('./netsafe');
+const { isPrivateIp } = require('../shared/netsafe');
 
 const ms = v => (v == null ? null : new Date(v).getTime());
 const clean = s => String(s == null ? '' : s).replace(/\u0000/g, '');           // Postgres não aceita NUL em texto

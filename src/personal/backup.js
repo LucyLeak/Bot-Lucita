@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { fmtLocal } = require('./lib');
+const { fmtLocal } = require('../shared/lib');
 
 const FILES = ['messages.jsonl', 'facts.json', 'reminders.json', 'state.json', 'self.json'];
 const NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}$/;

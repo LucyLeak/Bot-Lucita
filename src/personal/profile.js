@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { clip, stripReasoning } = require('./lib');
+const { clip, stripReasoning } = require('../shared/lib');
 
 const SLANG = new Set(['vc', 'pq', 'tb', 'tbm', 'blz', 'pfv', 'msm', 'mano', 'mn', 'né', 'tá', 'vlw', 'flw', 'pra', 'tô', 'bora', 'putz']);
 

@@ -3,7 +3,7 @@
  * Tudo é por guild_id (+ user_id): nada de um servidor aparece em outro. */
 const fs = require('fs');
 const path = require('path');
-const { tokenize } = require('./lib');
+const { tokenize } = require('../shared/lib');
 
 function createLocalStore(dir) {
   fs.mkdirSync(dir, { recursive: true });

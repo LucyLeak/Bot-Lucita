@@ -11,15 +11,15 @@ const path = require('path');
 const {
   Client, GatewayIntentBits, Partials, ChannelType, SlashCommandBuilder, REST, Routes
 } = require('discord.js');
-const { clip, splitMessage, fmtLocal } = require('./lib');
-const { createMemory } = require('./memory');
-const { createSelf, scrub } = require('./self');
-const { createBackup } = require('./backup');
-const { createChat } = require('./chat');
-const { createVault } = require('./crypto');
-const { createStore } = require('./store');
-const { createMod } = require('./mod');
-const { createAssistant } = require('./assistant');
+const { clip, splitMessage, fmtLocal } = require('./src/shared/lib');
+const { createMemory } = require('./src/personal/memory');
+const { createSelf, scrub } = require('./src/personal/self');
+const { createBackup } = require('./src/personal/backup');
+const { createChat } = require('./src/personal/chat');
+const { createVault } = require('./src/personal/crypto');
+const { createStore } = require('./src/storage/store');
+const { createMod } = require('./src/moderation/mod');
+const { createAssistant } = require('./src/assistant/assistant');
 
 // ------------------------------------------------------------ config
 function loadEnvFile(file) {

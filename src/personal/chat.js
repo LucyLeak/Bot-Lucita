@@ -11,7 +11,7 @@
  * - Aprende o jeito do dono escrever (profile.js) e se adapta.
  */
 
-const { clip, splitMessage } = require('./lib');
+const { clip, splitMessage } = require('../shared/lib');
 const { createProfile } = require('./profile');
 
 const LIM = 4000;            // tamanho máximo guardado por mensagem

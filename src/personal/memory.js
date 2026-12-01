@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { clip, BM25, zonedToMs, fmtLocal, nowLocal, stripReasoning, norm } = require('./lib');
+const { clip, BM25, zonedToMs, fmtLocal, nowLocal, stripReasoning, norm } = require('../shared/lib');
 
 const RULES = `REGRAS DE RESPOSTA:
 - Responda somente com a resposta final. Nunca mostre raciocínio, rascunho, análise passo a passo nem tags de pensamento.
