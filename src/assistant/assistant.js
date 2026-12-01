@@ -2,7 +2,7 @@
 /* Assistente para os outros servidores e membros (você, dona do bot, continua no fluxo pessoal do bot.js, com a sua memória local).
  *
  * Regras:
- *  - Só responde quando o servidor habilita respostas e configura seu próprio provedor no painel /config → Assistência.
+ *  - Só responde quando o servidor habilita respostas e configura seu próprio provedor em /config → Assistência.
  *    A IA do dono do bot nunca é usada nas conversas dos servidores.
  *  - Com banco próprio conectado pelo painel: guarda anotações e histórico de cada membro nesse banco.
  *    Sem banco: conversa só na memória RAM (some após 30 min parado ou ao reiniciar); nada vai para disco nem para banco.
@@ -20,7 +20,7 @@ const MAX_TURNS = 8;             // trocas lembradas em RAM
 const HIST_ROWS = 12;            // mensagens lidas do banco por conversa
 const FACT_CAP = 25;
 const COOLDOWN = 2500;           // intervalo mínimo entre mensagens do mesmo membro
-const HOURLY = 120;              // limite operacional transparente: 120 respostas por membro por hora
+const HOURLY = 120;              // limite operacional: 120 respostas por membro por hora
 const GUILD_PARALLEL = 5;        // conversas simultâneas por servidor
 
 class UserError extends Error {}
@@ -65,7 +65,8 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     let out = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
     if (Array.isArray(out)) out = out.map(x => (typeof x === 'string' ? x : x && x.type === 'text' ? x.text : '')).join('');
     out = String(out || '').trim();
-    if (!out) throw new Error('o modelo devolveu uma resposta vazia');    return out;
+    if (!out) throw new Error('o modelo devolveu uma resposta vazia');
+    return out;
   }
 
   function normalizeBase(raw) {
@@ -139,7 +140,8 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     let addressed = msg.mentions.users.has(me);
     if (!addressed && msg.reference && msg.reference.messageId) {
       const ref = await msg.channel.messages.fetch(msg.reference.messageId).catch(() => null);
-      addressed = !!ref && ref.author.id === me;    }
+      addressed = !!ref && ref.author.id === me;
+    }
     if (!addressed) return;
     const g = msg.guildId, u = msg.author.id, key = `${g}:${u}`;
     const gr = await store.getGuild(g);
@@ -148,7 +150,7 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     if (!prov) {
       if (Date.now() - (hinted.get(g) || 0) > 10 * 60000) {
         hinted.set(g, Date.now());
-        await msg.reply({ content: 'Ainda não tenho uma IA configurada neste servidor. Quem administra o servidor pode configurar a IA em `/config → Assistência`.', allowedMentions: NOPING }).catch(() => {});
+        await msg.reply({ content: 'Ainda não tenho uma IA configurada neste servidor. Quem administra o servidor pode configurar a IA em `/config` → Assistência.', allowedMentions: NOPING }).catch(() => {});
       }
       return;
     }
@@ -213,7 +215,8 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
       const hist = own ? (await store.userMessages(g, u, { limit: 500, includeDeleted: true })).filter(m => String(m.channel_id).startsWith('asst:')).length : 0;
       const L = [own
         ? `**Guardado no banco deste servidor:** ${facts.length} anotação(ões) e ${hist} mensagem(ns) de conversa com o assistente. O dono do servidor consegue ler isso no banco dele.`
-        : '**Nada é guardado.** Sem banco no servidor, sua conversa fica só na memória do bot por até 30 minutos.'];      if (facts.length) L.push('Anotações:\n' + facts.map(f => `• ${clip(f.text, 160)}`).join('\n'));
+        : '**Nada é guardado.** Sem banco no servidor, sua conversa fica só na memória do bot por até 30 minutos.'];
+      if (facts.length) L.push('Anotações:\n' + facts.map(f => `• ${clip(f.text, 160)}`).join('\n'));
       L.push(gr && gr.log_messages
         ? `Atenção: a moderação deste servidor registra as mensagens dos canais (inclusive as que você manda ao bot) por até ${gr.retention_days} dias.`
         : 'A moderação deste servidor não está registrando mensagens.');
