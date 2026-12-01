@@ -543,7 +543,7 @@ function shutdown(sig, exitCode = 0) {
   if (shutdownPromise) return shutdownPromise;
   shutdownPromise = (async () => {
     log(`[${sig}] encerrando`);
-    if (fallbackChild) fallbackChild.kill(sig);
+    if (fallbackChild) fallbackChild.kill(/^SIG/.test(sig) ? sig : 'SIGTERM');
     client.destroy();
     try { if (mem && typeof mem.flushPersistence === 'function') await mem.flushPersistence(); }
     catch (e) { log('[shutdown] falha ao sincronizar memória privada:', e.message); }
@@ -555,7 +555,7 @@ function shutdown(sig, exitCode = 0) {
   })();
   return shutdownPromise;
 }
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => {
   shutdown(sig).catch(e => { log('[shutdown] erro:', e.message); process.exit(1); });
 });
 

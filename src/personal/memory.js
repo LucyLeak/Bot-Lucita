@@ -224,7 +224,7 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
   function normalizedSnapshot(snapshot) {
     const s = snapshot || {};
     return {
-      state: stableValue(s.state || {}),
+      state: stableValue(Object.assign({}, DEFAULT_STATE, s.state || {})),
       messages: (s.messages || []).map(m => ({
         id: Number(m.id), t: Number(m.t), ch: String(m.ch || ''),
         role: String(m.role || ''), text: String(m.text || ''), deleted: !!m.deleted

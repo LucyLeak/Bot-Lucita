@@ -831,7 +831,7 @@ Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, ga
 - A URL do gateway não possui mais fallback privado embutido em `bot.js`; `LUCITA_BASE_URL` é obrigatória e validada como URL HTTP(S). O endereço deve existir somente no `.env` local.
 - A reconciliação da memória privada compara snapshots completos: estado, mensagens (incluindo texto, edição e exclusão), fatos e lembretes. Se as cópias local e PostgreSQL divergirem e ambas contiverem dados, o bot não sobrescreve nenhuma delas; salva as duas em `DATA_DIR/backups/private-sql-conflicts/` e mantém a sessão em modo local até a divergência ser resolvida.
 - Se apenas uma das cópias tiver dados, ela é preservada e sincronizada. Snapshots idênticos podem ser hidratados normalmente.
-- Após falha de gravação PostgreSQL, a recuperação envia o snapshot local atual e não executa em seguida uma operação antiga da fila, evitando reverter alterações recentes. O flush também é tentado em encerramento, reinício e exceção fatal.
+- Após falha de gravação PostgreSQL, a recuperação envia o snapshot local atual e não executa em seguida uma operação antiga da fila, evitando reverter alterações recentes. O flush também é tentado em encerramento por SIGINT/SIGTERM/SIGHUP, reinício e exceção fatal.
 - Backups locais incluem agora `profile.json` e os arquivos JSON/JSONL do armazenamento multi-servidor local (`hub.json`, `hub-messages.jsonl`, `hub-events.jsonl`). Isso não substitui backup independente de bancos PostgreSQL.
 - A remoção de integrantes da equipe valida IDs Discord com a expressão regular correta e registra IDs inválidos ignorados.
 - A busca de autoconhecimento reconhece nomes-base de arquivos dentro de `src/` e compara `self.js` pelo nome-base.
