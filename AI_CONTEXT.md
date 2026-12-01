@@ -560,3 +560,48 @@ O import de utilitários em `src/moderation/mod.js` foi normalizado para `../sha
 
 O trabalho foi realizado diretamente na branch remota, sem execução no Termux e sem acesso ao `.env` ou aos dados de produção. Não declarar inicialização, conexão PostgreSQL ou comportamento Discord validados em runtime até executar a checklist local.
 
+---
+
+## 15. Atualização de configuração — Fase 3 (2026-12-01)
+
+Esta seção substitui a descrição anterior de `/setup`, `/config` e `/staff` no snapshot antigo.
+
+### 15.1. Painel interativo
+
+- `/config` agora não recebe opções: abre um painel efêmero com páginas.
+- `/setup` abre o mesmo painel, como atalho para a configuração inicial.
+- Páginas disponíveis:
+  - Geral: alternar respostas nos canais e registro de mensagens; escolher retenção.
+  - Moderação: exibir permissões ausentes do bot, explicar detecção automática e hierarquia.
+  - Equipe: adicionar cargos ou pessoas como moderadores adicionais e remover cadastros manuais.
+  - Registros: escolher ou remover o canal de logs.
+  - Assistência: mostrar se a IA do servidor está configurada e o modo de persistência; a configuração de credenciais continua em `/ia configurar`.
+  - Proprietária: visível somente para IDs em `ownerIds`; permite alterar plano, liberação da IA de moderação e cota diária.
+- Os componentes usam IDs com prefixo `lucita:config:`. O handler verifica a autorização em cada interação, inclusive depois de o painel já estar aberto.
+- As alterações são persistidas no store e registradas como eventos `config.edit`, `staff.add` ou `staff.remove`.
+
+### 15.2. Autorização de configuração
+
+Para abrir e usar `/config` e `/setup`, a pessoa precisa ser:
+- proprietária do servidor;
+- possuir `Administrator` ou `ManageGuild` no servidor; ou
+- ser a proprietária global do bot.
+
+Cadastros manuais de staff, mesmo que antigos estejam marcados como admin, não substituem as permissões nativas exigidas para configurar o servidor. A autorização para executar comandos de moderação continua seguindo `levelOf()` e sua hierarquia atual.
+
+### 15.3. Equipe e compatibilidade
+
+- O comando slash `/staff` foi removido do conjunto registrado.
+- O gerenciamento de cadastros manuais de moderadores foi transferido para a página Equipe de `/config`.
+- O painel permite adicionar até cinco cargos ou pessoas por seleção; os cadastros novos recebem nível `mod`.
+- Cadastros manuais antigos permanecem no armazenamento e continuam sendo considerados por `levelOf()`. A página Equipe permite removê-los. Cadastros antigos com nível admin são identificados como admin.
+- Administradores/moderadores com permissões nativas do Discord continuam sendo detectados automaticamente.
+
+### 15.4. Limites desta fase
+
+- A página Assistência é informativa; credenciais e provedor continuam sendo configurados por `/ia configurar`.
+- A conexão de banco de dados próprio de um servidor continua no comando `/banco`.
+- Onboarding por DM ainda não foi implementado.
+- Não houve migração de dados nem alteração de schema.
+- A implementação foi feita sem execução no Termux e sem teste com componentes reais do Discord. Validar compatibilidade dos builders e interações na versão efetivamente instalada de discord.js antes do deploy.
+
