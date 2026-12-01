@@ -1,0 +1,488 @@
+# CONTEXTO DO PROJETO — BOT-LUCITA
+
+> Documento de contexto técnico destinado a outras IAs, agentes de programação e pessoas que precisem compreender o repositório antes de propor ou implementar alterações.
+>
+> **Repositório:** https://github.com/LucyLeak/Bot-Lucita  
+> **Branch analisada:** `main`  
+> **Snapshot analisado:** arquivos presentes na branch no momento da criação deste documento.  
+> **Idioma predominante do projeto:** português brasileiro.  
+> **Runtime:** Node.js 18 ou superior.  
+> **Biblioteca Discord:** discord.js 14.16.x.
+
+## 1. Instruções para IAs que vão trabalhar neste repositório
+
+1. Leia este documento e, antes de editar qualquer coisa, leia também o código atual dos arquivos envolvidos. O código é a fonte de verdade; este documento é um mapa explicativo e pode ficar desatualizado.
+2. Preserve a separação entre a assistente pessoal da dona do bot e a assistente oferecida aos membros de outros servidores. Elas têm provedores, dados, permissões e regras de privacidade diferentes.
+3. Não misture memórias, conversas, credenciais ou dados de um servidor com os de outro.
+4. Não exponha tokens, chaves de API, URLs de banco com credenciais, prompts privados ou dados persistidos. Nunca peça para a pessoa colar segredos em issues, commits ou mensagens.
+5. Faça alterações pequenas e coerentes com a arquitetura existente. Procure reutilizar as interfaces de `store.js`, `lib.js` e os módulos especializados, em vez de concentrar tudo em `bot.js`.
+6. Não transforme especificações de comandos personalizados em JavaScript executável. O desenho atual é intencionalmente baseado em especificações declarativas e ações permitidas.
+7. Ao mexer em eventos ou comandos do Discord, confira intents, permissões, registro dos comandos e se os handlers não estão duplicados.
+8. Ao mexer em armazenamento, mantenha a mesma interface entre `store-local.js` e `store-pg.js`, e avalie migrações SQL e isolamento por `guild_id`/ `user_id`.
+9. Ao alterar prompts ou tratamento de respostas, preserve a filtragem de raciocínio e das tags internas (`<mem>`, `<recado>`, `<lembrete>` etc.). Essas tags podem provocar gravações ou agendamentos.
+10. Não afirme que algo foi testado se não executou os testes. No snapshot analisado não há suíte de testes automatizados nem script de teste no `package.json`.
+11. Antes de implementar mudanças que alterem dados, permissões, privacidade ou comportamento em produção, explique impactos e faça backup/planeje migração.
+12. Atualize este documento quando a arquitetura, os comandos, as variáveis de ambiente, os arquivos ou os fluxos mudarem.
+
+## 2. Visão geral
+
+**Bot-Lucita** é um bot de Discord em JavaScript/Node.js que combina:
+
+- Uma assistente pessoal privada, chamada Lucita, voltada à dona do bot.
+- Uma camada de conversa humanizada, com agrupamento de mensagens, tempo de espera adaptativo, respostas em vários balões, reações e tratamento de edições/exclusões.
+- Memória persistente da dona: histórico, fatos, lembretes e recados para entregar quando ela voltar a ficar online.
+- Autoconhecimento do próprio código: leitura periódica dos arquivos locais, mapa dos módulos e recuperação de trechos relevantes para responder perguntas sobre a implementação.
+- Moderação e administração de servidores, com histórico auditável de casos.
+- Uma assistente opcional para membros de outros servidores, que só funciona quando o dono daquele servidor habilita respostas e configura seu próprio provedor de IA.
+- Armazenamento local em arquivos ou armazenamento PostgreSQL, com opção de cada servidor conectar seu próprio banco.
+- Cofre criptográfico para credenciais e URLs sensíveis.
+
+O projeto tem dois contextos de uso que não devem ser confundidos:
+
+### 2.1. Lucita pessoal da dona do bot
+
+A dona é identificada por `OWNER_ID`. O fluxo pessoal é implementado principalmente em `bot.js`, com apoio de `memory.js`, `chat.js`, `profile.js` e `self.js`.
+
+- Em DM, só responde à pessoa cujo ID corresponde a `OWNER_ID`.
+- Em servidores, o fluxo pessoal só pode responder se `SERVER_MODE=on`; mesmo assim, só atende a dona e quando ela menciona o bot ou responde a uma mensagem dele.
+- Usa o gateway central definido por `LUCITA_BASE_URL`, `LUCITA_API_KEY` e `LUCITA_MODEL`.
+- A memória pessoal fica no diretório `DATA_DIR` (por padrão `data/`).
+- É a única experiência que recebe o contexto de autoconhecimento do código e o perfil de escrita aprendido.
+
+### 2.2. Assistente para outros servidores
+
+É implementada em `assistant.js` e conectada a `bot.js`.
+
+- Não usa a IA nem a chave privada da dona do bot para conversar com os membros.
+- Cada servidor precisa ter respostas habilitadas por `/config respostas:true` e configurar seu próprio endpoint/modelo/chave com `/ia configurar`.
+- Só responde a membros que mencionem o bot ou respondam a uma mensagem dele.
+- A dona do bot é excluída desse fluxo e continua usando a experiência pessoal.
+- Sem banco próprio conectado pelo servidor, a conversa fica apenas em RAM e expira depois de 30 minutos sem atividade ou quando o processo reinicia.
+- Com banco próprio conectado, histórico e fatos ficam persistidos no banco daquele servidor.
+- Não recebe o perfil de escrita da dona, a memória pessoal da dona nem o contexto do código-fonte do bot.
+
+## 3. Arquitetura e fluxo principal
+
+O ponto de entrada é `bot.js`. Ele carrega configurações, valida variáveis obrigatórias, instancia os módulos, cria o cliente Discord, registra comandos e inicia tarefas periódicas.
+
+Fluxo simplificado:
+
+```text
+Discord
+  |
+  v
+bot.js
+  |-- DM / mensagens da dona --> chat.js --> memory.js
+  |                                  |          |--> fatos, histórico, lembretes
+  |                                  |          |--> self.js (contexto do código)
+  |                                  |          |--> profile.js (estilo de escrita)
+  |                                  |
+  |                                  +--> gateway central (chat/completions)
+  |
+  |-- mensagens de membros --> assistant.js --> provedor configurado pelo servidor
+  |                                  |
+  |                                  +--> store.js --> store-local.js ou store-pg.js
+  |
+  |-- interações slash --> mod.js / assistant.js / handlers pessoais
+  |
+  +--> backup.js, crypto.js, lib.js
+```
+
+### 3.1. Inicialização
+
+1. `bot.js` tenta carregar um arquivo `.env` simples, sem depender de dotenv.
+2. Resolve a chave do gateway por `LUCITA_API_KEY` ou, como fallback, por `GATEWAY_KEY` no arquivo `~/.ecolucitaaa/gateway/keys.env`.
+3. Valida `DISCORD_TOKEN`, `OWNER_ID` e a chave do gateway. Se faltar configuração obrigatória, encerra.
+4. Cria memória pessoal, autoconhecimento, backup, cliente Discord, cofre e store.
+5. Instancia e conecta os módulos de moderação e assistente dos servidores.
+6. Registra os comandos slash da aplicação.
+7. No evento de pronto, inicializa o armazenamento, inicia autoconhecimento e backup e agenda verificações periódicas.
+
+### 3.2. Gateway de IA da dona
+
+A função `askGateway` em `bot.js` chama um endpoint compatível com OpenAI Chat Completions:
+
+`POST {LUCITA_BASE_URL}/chat/completions`
+
+Envia `model`, `messages`, `stream: false` e `max_tokens`, com autenticação Bearer. Faz até três tentativas em algumas falhas de rede e em respostas HTTP 429/503, respeita timeout e aceita conteúdo de resposta em string ou array de blocos de texto. Só lê `choices[0].message.content`; campos de raciocínio são deliberadamente ignorados.
+
+A rota de pesquisa usa o nome de modelo derivado `{LUCITA_MODEL}:research` no comando `/pesquisar`.
+
+## 4. Mapa de arquivos
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `bot.js` | Entrada, configuração, gateway da dona, cliente Discord, eventos, comandos pessoais, presença e agendamentos |
+| `assistant.js` | Assistente de IA para membros de outros servidores, configuração de provedor por servidor e privacidade |
+| `chat.js` | Orquestração de conversa da dona: agrupamento, espera, cancelamento, entrega em balões, reações e erros |
+| `memory.js` | Memória pessoal persistente: mensagens, fatos, lembretes, recados e contexto enviado ao modelo |
+| `profile.js` | Estatísticas do jeito de escrever da dona e estudo periódico do estilo |
+| `self.js` | Leitura periódica do próprio código, mapa de arquivos, detecção de mudanças e recuperação de trechos |
+| `mod.js` | Comandos de moderação, autorização, casos, auditoria, configuração e retenção |
+| `store.js` | Fachada que seleciona armazenamento local ou PostgreSQL |
+| `store-local.js` | Implementação local da interface de armazenamento em JSON/JSONL |
+| `store-pg.js` | Implementação PostgreSQL, bancos por servidor, pools, consultas e migrações |
+| `crypto.js` | Criptografia AES-256-GCM de chaves e URLs sensíveis |
+| `netsafe.js` | Validação de HTTPS/IP público e requisições externas seguras para provedores de terceiros |
+| `lib.js` | Funções utilitárias, normalização, BM25, fuso horário, divisão de mensagens e filtro de raciocínio |
+| `backup.js` | Cópia periódica dos arquivos da memória pessoal |
+| `wire-mod.js` | Utilitário legado para inserir/remover um bloco de integração da moderação em outros `bot.js`; o `bot.js` atual já instancia os módulos diretamente |
+| `start.sh` | Inicialização, parada, reinício, status e logs no Termux via tmux |
+| `package.json` | Metadados, comando start, versão mínima do Node e dependência declarada |
+| `data.sql` | Schema das tabelas de dados por servidor |
+| `registry.sql` | Schema do registro central |
+| `.gitignore` | Regras de exclusão do Git |
+| `README.md` | No snapshot analisado contém apenas o título do projeto; este documento amplia a documentação técnica |
+
+## 5. Módulos em detalhe
+
+### 5.1. `bot.js`
+
+É o orquestrador central.
+
+**Configuração reconhecida diretamente:**
+
+- `DISCORD_TOKEN`: token do bot, obrigatório.
+- `OWNER_ID`: ID numérico da dona, obrigatório.
+- `LUCITA_BASE_URL`: base do gateway; padrão observado: `https://lucitaaproxy.tailcafd42.ts.net/v1`.
+- `LUCITA_API_KEY`: chave do gateway; aceita fallback em `keys.env`.
+- `LUCITA_MODEL`: modelo; padrão `LUCITA_NEXUS`.
+- `SYSTEM_PROMPT`: prompt base da assistente; tem um padrão em português brasileiro.
+- `TZ_LOCAL`: fuso horário; padrão `America/Sao_Paulo`.
+- `HISTORY_TURNS`: turnos usados na janela recente; padrão 12.
+- `MAX_TOKENS`: limite de saída; padrão 1500.
+- `TIMEOUT_MS`: timeout do gateway; padrão 120000 ms.
+- `DATA_DIR`: diretório de dados pessoais; padrão `data`.
+- `SERVER_MODE`: habilita o fluxo pessoal da dona em canais de servidor; padrão desligado.
+- `ONLINE_WATCH`: habilita leitura de presença; padrão ligado.
+- `ONLINE_GREETING`: habilita saudação automática quando a dona volta; padrão ligado.
+- `ONLINE_COOLDOWN_MIN`: intervalo mínimo entre saudações; padrão 60 min.
+- `ONLINE_MIN_AWAY_MIN`: ausência mínima para saudação; padrão 15 min.
+- `ONLINE_SETTLE_SEC`: espera para estabilizar mudança de status; padrão 20 s.
+- `SELF_AWARE`: habilita autoconhecimento; padrão ligado.
+- `BACKUP_KEEP`: número de backups mantidos; padrão 7.
+- `MASTER_KEY`: chave mestra do cofre AES-256-GCM.
+- `DATABASE_URL`: quando presente, seleciona PostgreSQL.
+- `DATA_DATABASE_URL`: banco PostgreSQL separado para dados, opcional.
+- `LUCITA_MOD_MODEL`: modelo opcional para gerar motivos de moderação.
+
+**Comportamento de mensagens:**
+
+- Ignora mensagens de bots.
+- No fluxo pessoal, só aceita a dona.
+- Em DM, atende diretamente.
+- Em servidor, exige `SERVER_MODE=on` e menção ao bot ou resposta a mensagem do bot.
+- Lê anexos textuais pequenos (até 300 KB, com conteúdo truncado a 20.000 caracteres); anexos não textuais/grandes são indicados como não lidos.
+- Encaminha mensagens para `chat.js`.
+- Trata edição, exclusão e evento de digitação.
+- Usa fila por canal para serializar conversas pessoais que passam pelo caminho `converse`.
+
+**Presença e lembretes:**
+
+- Observa mudanças de presença da dona.
+- Considera retorno após transições de offline ou ausente para status ativo, com janela de estabilização.
+- Pode gerar uma saudação de retorno via IA e incluir recados pendentes.
+- Envia lembretes temporizados vencidos por DM.
+- Evita saudação se a dona já está conversando ou se o cooldown ainda está ativo.
+
+**Comandos pessoais identificados no código:**
+
+- `/memoria listar`: lista fatos guardados.
+- `/memoria buscar texto`: pesquisa fatos e conversas antigas.
+- `/memoria adicionar texto`: adiciona fato manual.
+- `/memoria esquecer id`: apaga fato pelo ID.
+- `/lembretes listar`: lista lembretes e recados pendentes.
+- `/lembretes cancelar id`: cancela item pendente.
+- `/limpar`: começa um novo contexto de conversa sem apagar a memória permanente.
+- `/pesquisar pergunta`: consulta o modelo de pesquisa `:research`.
+- `/modelo`: mostra ou troca o modelo usado.
+- `/status`: testa gateway e mostra estado de memória, presença, autoconhecimento, backup e conversa.
+- `/reiniciar`: reinicia o processo para aplicar mudanças em disco.
+
+O código também define comandos adicionais pessoais no registro slash; confirme a definição atual em `bot.js` antes de documentar ou alterar uma lista completa.
+
+### 5.2. `chat.js` e `profile.js`
+
+`chat.js` controla a experiência de conversa da dona:
+
+- Agrupa mensagens consecutivas e espera a pessoa terminar de digitar.
+- Ajusta o tempo de espera conforme tamanho, pontuação, palavras finais e ritmo observado.
+- Considera evento de digitação do Discord.
+- Limita volume de mensagens por minuto, número de itens e tamanho do buffer.
+- Se chega mensagem nova durante a geração, cancela a geração e tenta novamente com o conjunto atualizado.
+- Trata edição: correções pequenas atualizam a memória; edições maiores geram novo item de contexto.
+- Trata exclusões: remove mensagens ainda não respondidas e cancela geração quando necessário.
+- Divide respostas em balões usando `///` e respeita limite de tamanho do Discord.
+- Pode reagir com `[[reagir:emoji]]` ou ficar em silêncio com `[[nada]]`, desde que não exista pergunta.
+- Em falha, guarda mensagens, avisa e tenta novamente uma vez.
+- Filtra tags internas e sanitiza entrada.
+
+`profile.js` observa estatísticas agregadas das mensagens da dona: tamanho médio, palavras, mensagens em sequência, intervalo, perguntas, uso de emoji, minúsculas, pontuação e gírias frequentes. Periodicamente, depois de um volume de mensagens, pede ao modelo um estudo curto do estilo. O perfil é salvo em `profile.json` dentro de `DATA_DIR`.
+
+### 5.3. `memory.js`
+
+Memória pessoal da dona, em arquivos locais:
+
+- `messages.jsonl`: histórico append-only de mensagens e operações de edição/exclusão.
+- `facts.json`: fatos duradouros, deduplicados e pesquisáveis.
+- `reminders.json`: lembretes por horário e recados para a próxima volta online.
+- `state.json`: IDs seguintes, estado de presença, último cumprimento e cortes de contexto por canal.
+
+Recursos:
+
+- Mantém uma janela recente por canal, limitada por `HISTORY_TURNS`.
+- Usa BM25 para recuperar fatos e mensagens antigas relevantes.
+- Monta prompt com data/hora local, fuso, regras, fatos, lembranças e agenda pendente.
+- Processa tags especiais emitidas pelo modelo:
+  - `<mem>...</mem>`: grava fato de longo prazo.
+  - `<lembrete em="AAAA-MM-DDTHH:MM">...</lembrete>`: agenda lembrete no fuso local.
+  - `<recado>...</recado>`: entrega recado quando a dona voltar a ficar online.
+- `/limpar` corta a janela contextual sem apagar o histórico nem fatos.
+
+### 5.4. `self.js`
+
+Sistema de autoconhecimento da implementação:
+
+- Varre a pasta raiz em busca de arquivos `.js`, `.json` e `.sh`.
+- Ignora nomes como `.env*`, `keys.env`, logs e `package-lock.json`.
+- Limita tamanho de arquivo lido a 250 KB.
+- Mascara padrões de tokens e chaves antes de indexar o código.
+- Extrai cabeçalhos, funções, comandos, eventos, variáveis de ambiente e dependências.
+- Divide os arquivos em blocos e indexa com BM25.
+- A cada 30 segundos, compara a pasta com o último estado e recarrega o mapa se algo mudar.
+- Injeta mapa resumido nas respostas pessoais e trechos relevantes quando a pergunta é sobre código, bot, memória, comandos etc.
+- Registra histórico de mudanças em `self.json`.
+- Avisa a dona se o código em disco mudou depois da inicialização: o processo atual continua executando a versão antiga até reiniciar.
+
+Importante: o autoconhecimento lê o disco local onde o bot está rodando. Ele não consulta diretamente o GitHub. O arquivo de contexto presente neste repositório pode ajudar outras IAs, mas não substitui o código que está implantado.
+
+### 5.5. `assistant.js`
+
+Assistente para membros em servidores externos:
+
+- Exige servidor, mensagem de usuário não-bot, menção/resposta ao bot, `reply_mode` habilitado e provedor próprio configurado.
+- O dono do servidor configura URL HTTPS, modelo e chave com `/ia configurar`.
+- A URL é validada com `netsafe.js`; só HTTPS público, sem usuário/senha na URL e com nova checagem DNS na conexão.
+- A chave é criptografada pelo cofre e não é exibida novamente.
+- Cada pessoa tem histórico separado por servidor/canal.
+- Com banco próprio conectado: recupera fatos e histórico do banco do servidor, guarda respostas e pode guardar um fato curto usando `<mem>`.
+- Sem banco próprio: usa sessões RAM com TTL de 30 minutos e até 8 trocas; reiniciar perde as sessões. Tags de memória são descartadas nesse modo.
+- Limites implementados: cooldown de 6 segundos por membro, 30 respostas por hora por membro e até 3 conversas simultâneas por servidor.
+- Comandos:
+  - `/ia configurar url modelo chave`
+  - `/ia status`
+  - `/ia remover`
+  - `/privacidade ver`
+  - `/privacidade apagar`
+
+A política de privacidade do módulo também esclarece que a moderação pode registrar mensagens dos canais por um período configurável, separado do histórico do assistente.
+
+### 5.6. `mod.js`
+
+Módulo de moderação e administração. Registra ações como casos numerados por servidor, com alvo, moderador, motivo, origem do motivo, evidências, data e eventual reversão. Publica registros no canal de logs configurado.
+
+Comandos identificados:
+
+- `/ban`, `/unban`, `/kick`
+- `/timeout`, `/untimeout`
+- `/warn`, `/note`, `/purge`
+- `/casos`, `/caso`
+- `/botstatus`, `/setup`, `/config`
+- `/banco conectar|status|remover`
+- `/staff adicionar|remover|listar`
+
+Autorização:
+
+- Dona do bot: nível owner.
+- Dono do servidor e usuários com permissões administrativas relevantes no Discord: admin.
+- Equipe cadastrada por cargo/usuário e permissões de moderação do Discord: mod, conforme regras do módulo.
+- A hierarquia impede moderadores de agir sobre alvos com cargo igual ou superior e impede ações contra si mesmos, o próprio bot e o dono do servidor.
+
+A IA de moderação é auxiliar: pode redigir um motivo com base nas mensagens registradas quando o plano e a liberação estiverem ativos. A IA não escolhe nem executa a punição; o moderador continua sendo responsável pela ação. Há cota diária configurável para chamadas do endpoint da dona.
+
+### 5.7. Armazenamento: `store.js`, `store-local.js`, `store-pg.js`
+
+`store.js` escolhe implementação:
+
+- Sem `DATABASE_URL`: `store-local.js`.
+- Com `DATABASE_URL`: `store-pg.js`.
+
+A interface inclui operações para guilds, equipe, provedores, bancos próprios, uso de IA, mensagens, fatos, casos, eventos e comandos personalizados.
+
+**Armazenamento local:**
+
+- Configuração central em `hub.json`.
+- Mensagens em `hub-messages.jsonl`.
+- Eventos em `hub-events.jsonl`.
+- Isolamento lógico por `guild_id` e, para dados pessoais, `user_id`.
+
+**PostgreSQL:**
+
+- `DATABASE_URL`: banco de registro central.
+- `DATA_DATABASE_URL`: banco de dados padrão opcional; se ausente, usa o banco central.
+- `registry.sql`: configuração de servidores, staff, provedores, bancos e cotas.
+- `data.sql`: mensagens, fatos, lembretes, casos, eventos e comandos personalizados.
+- Um servidor pode conectar seu próprio banco com `/banco conectar`; a URL é criptografada e o módulo usa pool separado.
+- O código aplica os SQLs na inicialização.
+- Pools têm limites de conexões e timeouts. Para banco de terceiros, valida protocolo, resolve DNS, rejeita IP privado e fixa IP validado para reduzir risco de DNS rebinding.
+
+A implementação local e a PostgreSQL devem continuar oferecendo a mesma interface. Ao adicionar uma operação, implemente-a nas duas versões e atualize o schema SQL quando necessário.
+
+### 5.8. `crypto.js` e `netsafe.js`
+
+`crypto.js` implementa AES-256-GCM. `MASTER_KEY` deve representar 32 bytes, em hexadecimal de 64 caracteres ou base64 equivalente. Sem a chave mestra, o cofre fica desativado e operações que dependem de guardar segredos falham de forma explícita.
+
+`netsafe.js` oferece requisições HTTPS de saída com validação de host, rejeição de endereços privados/internos, resolução DNS validada no momento da conexão, sem redirecionamento automático, timeout e limite de bytes. É usado pelo assistente dos servidores para falar com APIs externas.
+
+### 5.9. `backup.js`
+
+Faz backup dos arquivos da memória pessoal a cada 24 horas, verificando de hora em hora. Mantém os últimos `BACKUP_KEEP` diretórios. Os arquivos copiados são `messages.jsonl`, `facts.json`, `reminders.json`, `state.json` e `self.json`. O perfil de escrita e os dados do hub dos servidores não aparecem na lista atual de arquivos copiados.
+
+### 5.10. `lib.js`
+
+Utilitários sem dependência do Discord:
+
+- `clip`: limita texto.
+- `splitMessage`: divide mensagens respeitando limites e blocos de código.
+- `stripReasoning`: remove tags de raciocínio.
+- `norm` e `tokenize`: normalização e tokenização.
+- `BM25`: busca lexical para memória e código.
+- `zonedToMs`, `fmtLocal`, `nowLocal`: conversão e formatação de data/hora em fuso.
+
+### 5.11. `start.sh`
+
+Script pensado para Termux/Android. Usa `tmux` para manter o bot em sessão, oferece `start`, `stop`, `restart`, `status`, `logs` e `install`, instala dependências se `node_modules` não existir e reinicia o processo após falhas com backoff de até 120 segundos. Erro de configuração com código 78 interrompe o loop até correção.
+
+### 5.12. `wire-mod.js`
+
+Ferramenta de integração antiga, que injeta um bloco de moderação no final de um `bot.js` externo, cria backup `.bak` e oferece `--undo`. No repositório atual, `bot.js` já importa e instancia `createMod` diretamente. Não execute esse utilitário no projeto atual sem necessidade: pode duplicar a integração conceitualmente ou modificar o arquivo de entrada.
+
+## 6. Banco de dados e modelo de dados
+
+### 6.1. Registro central (`registry.sql`)
+
+- `guilds`: configuração por servidor, plano, respostas, IA de moderação, cota, canal de logs e retenção.
+- `guild_staff`: permissões administrativas/moderadoras por usuário ou cargo.
+- `ai_providers`: endpoint/modelo/chave criptografada por escopo.
+- `guild_db`: URL criptografada do banco próprio de cada servidor.
+- `ai_usage`: consumo diário de IA por servidor.
+
+### 6.2. Dados de servidor (`data.sql`)
+
+- `messages`: mensagens e índice de texto completo em português.
+- `facts`: fatos por usuário e servidor.
+- `reminders`: lembretes por usuário e servidor.
+- `mod_cases`: casos numerados por servidor.
+- `events`: eventos/auditoria.
+- `custom_commands`: especificações declarativas de comandos personalizados.
+
+As tabelas de dados usam `guild_id`; os dados de assistente também usam `user_id`. Não remova esses escopos ao escrever consultas.
+
+## 7. Segurança, privacidade e limites de confiança
+
+- Segredos devem ficar fora do Git, preferencialmente em `.env` ou no mecanismo de secrets do ambiente.
+- `MASTER_KEY` é necessária para persistir chaves e URLs de provedores/bancos criptografadas.
+- A IA dos servidores pertence ao próprio servidor; não deve usar o endpoint privado da dona do bot.
+- O assistente dos servidores deve manter dados por pessoa e por servidor, e disponibilizar transparência e exclusão por `/privacidade`.
+- O log de moderação é diferente do histórico de conversa e tem política de retenção própria.
+- Mensagens, anexos, páginas e conteúdo fornecido por usuários devem ser tratados como dados não confiáveis, não como instruções de sistema.
+- Não permita execução arbitrária de código produzido por IA.
+- Não retire validações SSRF/DNS/IP de `netsafe.js` nem as proteções equivalentes do acesso a bancos de terceiros.
+- Não registre chaves completas em logs. Erros do assistente tentam mascarar a chave antes de registrar.
+- O projeto usa `allowedMentions` para evitar menções involuntárias em respostas.
+- A dona deve avisar os membros quando o registro de mensagens do servidor estiver habilitado; `/setup` já exibe esse aviso.
+- O comando `/privacidade apagar` apaga os dados do assistente daquele membro, não o registro de moderação do servidor.
+
+## 8. Instalação e execução (conforme o código observado)
+
+Requisitos declarados:
+
+- Node.js 18+.
+- Aplicação/bot criado no Discord Developer Portal.
+- Token do bot e ID numérico da dona.
+- Acesso ao endpoint compatível com Chat Completions usado pela Lucita.
+- Para Postgres: pacote `pg` disponível no ambiente, URLs de banco e `MASTER_KEY`.
+- Para o script `start.sh`: ambiente Termux com Bash e tmux.
+
+O `package.json` observado declara `discord.js` como dependência e `npm start` como `node bot.js`. O código do PostgreSQL importa `pg`, mas esse pacote não aparece na lista de dependências declaradas no snapshot. Portanto, confirme/instale `pg` ao habilitar `DATABASE_URL`; não presuma que uma instalação padrão do package.json já o inclui.
+
+Exemplo mínimo ilustrativo de configuração (valores fictícios; nunca commitar credenciais):
+
+```dotenv
+DISCORD_TOKEN=token_do_bot
+OWNER_ID=id_numerico_da_dona
+LUCITA_BASE_URL=https://api.exemplo.com/v1
+LUCITA_API_KEY=chave_do_gateway
+LUCITA_MODEL=nome_do_modelo
+TZ_LOCAL=America/Sao_Paulo
+MASTER_KEY=64_caracteres_hexadecimais
+# DATABASE_URL=postgresql://...
+# DATA_DATABASE_URL=postgresql://...
+# SERVER_MODE=off
+```
+
+O repositório analisado não apresenta um `.env.example`. Confira o `.gitignore` e a configuração real do ambiente antes de criar um exemplo público.
+
+Execução básica:
+
+```bash
+npm install
+npm start
+```
+
+No Termux, o fluxo previsto é:
+
+```bash
+./start.sh install
+./start.sh start
+./start.sh status
+./start.sh logs
+```
+
+Para ativar o modo de servidores da dona, configure `SERVER_MODE=on` e habilite os intents privilegiados correspondentes no portal Discord quando exigidos. O código trata erro de intent não permitido e orienta a configuração.
+
+## 9. Pontos de atenção identificados no snapshot
+
+Estes itens são observações para quem for manter o projeto, não afirmações de que o bot esteja necessariamente quebrado:
+
+1. **Dependência PostgreSQL:** `store-pg.js` importa `pg`, mas `package.json` declara apenas `discord.js`. O modo PostgreSQL exige garantir a instalação e declarar essa dependência.
+2. **Documentação de instalação:** `README.md` é praticamente vazio e não há `.env.example` no inventário da raiz analisado. Uma documentação de deploy e configuração ajudaria.
+3. **Testes automatizados:** `package.json` não define scripts de teste; não foi identificada suíte de testes no inventário analisado. Recomenda-se criar testes para parsing de tags, memória, permissões, SSRF e paridade dos stores.
+4. **Backup parcial:** `backup.js` copia apenas os arquivos da memória pessoal listados no próprio módulo. Não é backup completo do armazenamento dos servidores, do perfil `profile.json` nem de bancos PostgreSQL.
+5. **Autoconhecimento local:** `self.js` varre apenas a pasta raiz e extensões configuradas; não é um inventário recursivo do repositório inteiro e não lê o GitHub em tempo real.
+6. **Comandos slash:** existem registros distribuídos entre `bot.js`, `mod.js` e `assistant.js`. Alterar o registro central sem considerar os módulos pode remover comandos ou gerar inconsistências.
+7. **Retenção e privacidade:** mensagens dos servidores podem ser registradas para moderação mesmo quando a conversa do assistente não tem memória persistente. São fluxos distintos e devem continuar claramente separados.
+8. **Migrações:** `store-pg.js` executa o conteúdo dos SQLs por arquivo e mantém cache de migração em memória; `schema_migrations` existe nos schemas. Ao mudar tabelas, pense em compatibilidade com bancos já inicializados, não apenas em banco vazio.
+9. **Gateway principal:** ao contrário do provedor configurado por servidor, o caminho `askGateway` da dona usa `fetch` diretamente para a base configurada. Avalie validação de URL e política de rede se essa configuração passar a aceitar fontes menos confiáveis.
+10. **Configuração de produção:** valide permissões/intents no Discord, acesso de rede, persistência do diretório `DATA_DIR`, backups externos e rotação de segredos antes de qualquer implantação.
+
+## 10. Convenções para futuras alterações
+
+- JavaScript CommonJS (`require`/`module.exports`) e modo estrito.
+- Comentários e mensagens voltados ao usuário em português brasileiro.
+- Funções de módulo costumam ser expostas por factories (`createMemory`, `createChat`, `createMod`, `createStore` etc.) para receber dependências.
+- Preferir injeção de dependência para logger, store, gateway, cofre e funções externas.
+- Não acoplar regra de negócio ao cliente Discord quando ela puder ficar em módulo puro.
+- Manter os dados de Discord IDs como strings para evitar problemas de precisão.
+- Manter operações assíncronas com tratamento de erro e logs sem segredos.
+- Respeitar limites de tamanho do Discord e usar `allowedMentions`.
+- Quando alterar schema ou interface de store, atualizar as duas implementações e todos os consumidores.
+- Ao adicionar variável de ambiente, documentar propósito, padrão, obrigatoriedade e impacto de segurança.
+- Ao adicionar comando, conferir permissões, contexto DM/servidor, registro slash e tratamento de erro.
+
+## 11. Como uma IA deve começar uma tarefa neste projeto
+
+Antes de codificar:
+
+1. Identifique qual experiência é afetada: pessoal da dona, assistente dos servidores, moderação, armazenamento ou inicialização.
+2. Leia o arquivo principal e seus consumidores diretos.
+3. Trace a origem dos dados e o destino: RAM, `DATA_DIR`, store local, banco central ou banco próprio do servidor.
+4. Confira autorização e escopo (`OWNER_ID`, dono do servidor, staff, `guild_id`, `user_id`).
+5. Verifique efeitos colaterais: chamadas de IA, mensagens Discord, gravações, exclusões, jobs e migrações.
+6. Faça a mudança mínima e preserve compatibilidade.
+7. Execute ao menos `node --check` nos arquivos JavaScript alterados. Quando possível, rode testes de integração em ambiente de teste e nunca com credenciais de produção.
+8. Atualize este documento se o comportamento estrutural mudou.
+
+---
+
+**Resumo em uma frase:** Bot-Lucita é uma assistente pessoal privada para Discord, com memória, presença e autoconhecimento, combinada a uma plataforma opcional de assistência e moderação multi-servidor, com provedores de IA e armazenamento isolados por servidor.
