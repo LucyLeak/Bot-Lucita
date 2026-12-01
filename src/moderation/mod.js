@@ -6,7 +6,7 @@
  *   mensagens registradas da pessoa. A IA só REDIGE o motivo; quem decide e executa é sempre o moderador.
  * - Nenhum comando daqui mexe nos comandos que o bot.js já registra (só cria/atualiza os próprios).
  */
-const { SlashCommandBuilder, EmbedBuilder, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits: PF } = require('discord.js');
 const { createPermissions } = require('./permissions');
 const { clip, fmtLocal, stripReasoning } = require('../shared/lib');
 
@@ -47,18 +47,12 @@ const DEFS = () => [
   uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)'), false),
   cmd('caso', 'Detalhes de um caso').addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
   cmd('botstatus', 'Status do bot e deste servidor'),
-  cmd('setup', 'Passo a passo de configuração e checagem de permissões'),
-  cmd('config', 'Abre o painel interativo de configuração deste servidor'),
-  cmd('banco', 'Banco de dados próprio deste servidor (NeonDB, Supabase...)')
-    .addSubcommand(s => s.setName('conectar').setDescription('Conecta o seu banco Postgres (use um banco vazio)')
-      .addStringOption(o => o.setName('url').setDescription('postgresql://usuario:senha@host/banco').setRequired(true).setMinLength(12).setMaxLength(500)))
-    .addSubcommand(s => s.setName('status').setDescription('Mostra qual banco este servidor usa'))
-    .addSubcommand(s => s.setName('remover').setDescription('Volta para o banco padrão do bot')),
+  cmd('config', 'Abre o painel de configuração deste servidor').setDefaultMemberPermissions(PF.ManageGuild),
 
 ];
 
 // ------------------------------------------------------------------ módulo
-function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true, memberLog = false }) {
+function createMod({ store, ask = null, vault = null, assistant = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true, memberLog = false }) {
   const owners = new Set(ownerIds.map(String));
 
   const permissions = createPermissions({ store, ownerIds });
@@ -79,7 +73,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
 
   // ---- motivo: o que o moderador escreveu, ou (se liberado) o que a IA conclui das mensagens registradas
   async function aiReason(c, action, targetId) {
-    if (!ask || c.gr.tier !== 'ai' || !c.gr.mod_ai) return null;
+    if (!ask || !c.gr.mod_ai) return null;
     const msgs = (await store.userMessages(c.guild.id, targetId, { role: 'user', limit: 60, includeDeleted: true })).filter(m => !String(m.channel_id).startsWith('asst:')).slice(-30);   // 'asst:' = cópias das conversas com o assistente
     if (!msgs.length) return { reason: 'Motivo não informado (não há mensagens registradas dessa pessoa)', source: 'moderator', evidence: [] };
     const q = await store.bumpUsage(c.guild.id, c.gr.mod_ai_quota);
@@ -427,26 +421,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         { name: 'Logs', value: g.log_channel ? `<#${g.log_channel}>` : 'sem canal definido', inline: true });
       return { embeds: [e] };
     } },
-    setup: { min: 'admin', async run(c) { return configPanel(c.guild, c.gr, 'home', c.i.user.id); } },
-    config: { min: 'admin', async run(c) { return configPanel(c.guild, c.gr, 'home', c.i.user.id); } },
-    banco: { min: 'admin', async run(c) {
-      if (c.lv !== 'owner' && c.i.user.id !== c.guild.ownerId) fail('Só o dono do servidor mexe no banco de dados.');
-      const sub = c.o.getSubcommand(), cur = store.getGuildDb ? await store.getGuildDb(c.guild.id) : null;
-      if (sub === 'status') return { content: cur ? `🗄️ Banco próprio conectado (verificado em ${fmtLocal(cur.verified_at, 'America/Sao_Paulo', true)}).` : `🗄️ Usando o banco padrão do bot (${store.kind}).` };
-      if (sub === 'remover') {
-        const ok = store.delGuildDb ? await store.delGuildDb(c.guild.id) : false;
-        if (ok) await store.logEvent({ guild_id: c.guild.id, kind: 'db.disconnect', actor_id: c.i.user.id });
-        return { content: ok ? '✅ Voltou para o banco padrão. Os dados que já estavam no seu banco continuam lá.' : 'Este servidor já usa o banco padrão.' };
-      }
-      if (store.kind !== 'pg') fail('Este bot está em armazenamento local. Para bancos externos, o dono do bot precisa definir DATABASE_URL.');
-      if (!vault || !vault.enabled) fail('O dono do bot ainda não configurou a MASTER_KEY, então não posso guardar a senha do banco com segurança.');
-      const url = c.o.getString('url', true).trim();
-      let info;
-      try { info = await store.verifyGuildDb(url); } catch (e) { fail(clip(e.message, 300)); }
-      await store.setGuildDb(c.guild.id, vault.enc(url));
-      await store.logEvent({ guild_id: c.guild.id, kind: 'db.connect', actor_id: c.i.user.id, payload: { host: info.host } });
-      return { content: `✅ Conectado a **${info.host}** e tabelas criadas.\nDaqui para frente mensagens, casos e fatos deste servidor vão para o seu banco. O que já estava no banco padrão não é movido. A senha fica criptografada e nunca é mostrada. Dica: use um usuário só para o bot.` };
-    } },
+    config: { min: 'admin', async run(c) { return configPanel(c.guild, c.gr, 'home', c.i.user.id, false); } },
 
   };
 
@@ -459,7 +434,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     try {
       const gr = (await store.getGuild(i.guildId)) || await store.upsertGuild(i.guildId, { owner_id: i.guild.ownerId });
       const lv = await levelOf(i);
-      if (['config', 'setup'].includes(i.commandName) && !canConfigure(i)) {
+      if (i.commandName === 'config' && !canConfigure(i)) {
         await i.editReply({ content: '🔒 Apenas o proprietário do servidor ou alguém com Administrador/Gerenciar servidor pode abrir esta configuração.' });
         return true;
       }
