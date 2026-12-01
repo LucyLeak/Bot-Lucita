@@ -193,11 +193,10 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
     }
 
     if (page === 'assistant') {
-      const results = await Promise.all([
-        assistant ? assistant.getConfig(guild.id) : Promise.resolve({ configured: false, model: '', host: '' }),
-        store.getGuildDb(guild.id)
-      ]);
-      const ai = results[0], ownDb = results[1];
+      const ai = assistant
+        ? await assistant.getConfig(guild.id)
+        : { configured: false, model: '', host: '', persistent: false, lastError: null };
+      const ownDb = ai.persistent;
       const embed = new EmbedBuilder().setTitle('Configurações · Assistência').setColor(0x5865f2)
         .setDescription('A assistência usa uma API configurada pelo próprio servidor. Ela nunca utiliza o gateway privado da proprietária do bot. Não há planos Básico/IA: cada servidor define URL, modelo, chave e limite.')
         .addFields(
@@ -206,7 +205,8 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
           { name: 'URL do provedor', value: ai.configured ? ai.host : 'Aguardando URL HTTPS', inline: true },
           { name: 'Banco da assistência', value: ownDb ? 'PostgreSQL próprio conectado' : 'Temporário em RAM', inline: true },
           { name: 'Limite por pessoa', value: hourly + ' respostas por hora', inline: true },
-          { name: 'Memória', value: ownDb ? 'Histórico e até 25 fatos por pessoa salvos no banco do servidor.' : 'Temporária: expira após 30 minutos sem atividade ou quando o bot reinicia.' }
+          { name: 'Memória', value: ownDb ? 'Histórico e até 25 fatos por pessoa salvos no banco do servidor.' : 'Temporária: expira após 30 minutos sem atividade ou quando o bot reinicia.' },
+          { name: 'Último erro da IA', value: ai.lastError ? clip(ai.lastError.message, 900) + ' · ' + Math.max(0, Math.round((Date.now() - ai.lastError.at) / 60000)) + ' min atrás' : 'Nenhum erro registrado nesta sessão.' }
         );
       const controls = [];
       if (canOwnerManage) {
