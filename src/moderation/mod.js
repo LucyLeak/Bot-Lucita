@@ -2,7 +2,7 @@
 /* Moderação, status e configuração por servidor (comandos slash).
  * Usa a interface do store (store-local.js agora; store-pg.js depois, com a mesma interface).
  * - Todo comando de moderação vira um "caso" numerado, é gravado no store e postado no canal de logs.
- * - Sem motivo: se o servidor tem plano "ai" e a IA de moderação liberada, o motivo é escrito a partir das
+ * - Sem motivo: se a IA de moderação estiver liberada pela proprietária, o motivo é escrito a partir das
  *   mensagens registradas da pessoa. A IA só REDIGE o motivo; quem decide e executa é sempre o moderador.
  * - Nenhum comando daqui mexe nos comandos que o bot.js já registra (só cria/atualiza os próprios).
  */
@@ -341,12 +341,6 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       } else if (action === 'owner-toggle' && value === 'mod_ai') {
         if (!owners.has(i.user.id)) fail('Somente a proprietária do bot pode alterar a IA de moderação.');
         const patch = { mod_ai: !gr.mod_ai };
-        await store.upsertGuild(i.guildId, patch);
-        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'owner';
-      } else if (action === 'owner-tier' && ['basic', 'ai'].includes(value)) {
-        if (!owners.has(i.user.id)) fail('Somente a proprietária do bot pode alterar o plano.');
-        const patch = { tier: value };
         await store.upsertGuild(i.guildId, patch);
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
         page = 'owner';
