@@ -135,6 +135,7 @@ Se a instalação antiga foi feita por ZIP, use a **linha de instalação rápid
 - [Log da Fase 5](PHASE5_LOG.md)
 - [Log da Fase 6](PHASE6_LOG.md)
 - [Log da Fase 7](PHASE7_LOG.md)
+- [Log da Fase 8](PHASE8_LOG.md)
 
 ## Armazenamento privado opcional
 
