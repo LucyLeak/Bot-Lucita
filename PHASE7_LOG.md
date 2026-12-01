@@ -111,3 +111,13 @@ Adicionado `.env.example` com placeholders para os campos obrigatórios e opcion
 - Commit posterior no workflow de sintaxe: `0296210a720b1a70e459d9350f5f15302d5274ceeded291f08a3775b1ed5d703`, adicionando permissão explícita `contents: read` e desativando persistência de credenciais no checkout.
 - As execuções anteriores falharam na etapa Checkout. A execução após o ajuste ainda estava em andamento no momento deste registro. Nenhum resultado verde foi confirmado.
 - O merge foi realizado conforme a instrução da proprietária de integrar as fases somente depois de concluídas. O merge não significa validação no Termux ou prontidão para produção.
+
+
+## 10. Resultado da CI após ajuste
+
+- O checkout tradicional falhou ao tentar buscar o SHA de 64 caracteres como remote ref (`couldn't find remote ref`).
+- O workflow foi alterado para baixar o ZIP da branch `main` pela API do GitHub, sem `actions/checkout`.
+- Run aprovado: `46602237103`.
+- Commit testado: `8adcd07bfe30c49452a4d3d15498910f94ec217b6ec7ea9e127c7099d45bcead`.
+- Aprovados: download do source archive, `node --check` em todos os arquivos JavaScript, `bash -n start.sh) e validação JSON de `package.json`.
+- A CI valida sintaxe, não inicialização do bot nem integração com Discord/PostgreSQL/Termux.

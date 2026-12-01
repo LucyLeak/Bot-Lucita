@@ -20,13 +20,13 @@ Atualizado em 2026-12-01.
 | 4 | Onboarding por DM e fallback | Integrada; Audit Log/DM não testados |
 | 5 | Permissões por ação e hierarquia | Integrada; permissões não testadas |
 | 6 | Memória pessoal com PostgreSQL privado e allowlist | Integrada; PostgreSQL/Termux não testados |
-| 7 | Auditoria, documentação e atualizador Termux | Integrada; CI pendente |
+| 7 | Auditoria, documentação e atualizador Termux | Integrada; CI de sintaxe aprovada |
 
 ## Validação
 
 O trabalho foi feito diretamente no GitHub, sem acesso ao Termux, ao `.env` de produção, às dependências instaladas ou aos dados do celular. Nenhuma fase foi validada em runtime.
 
-O workflow GitHub Actions executa `node --check`, `bash -n start.sh` e valida o `package.json`. As execuções anteriores falharam na etapa Checkout, antes dos testes. Uma nova execução após adicionar permissão explícita de leitura ainda está pendente. Portanto, não declarar CI aprovado.
+O workflow GitHub Actions executou com sucesso no run `46602237103`: download do source archive, `node --check` em todos os JavaScript, `bash -n start.sh` e validação do `package.json`. O checkout Git tradicional falhou com um remote ref de 64 caracteres; o workflow foi ajustado para baixar o ZIP pela API. A CI de sintaxe está aprovada, mas isso não substitui testes reais no Termux/Discord/PostgreSQL.
 
 ## Variáveis privadas
 

@@ -815,3 +815,12 @@ Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, ga
 - As execuções anteriores do workflow falharam na etapa Checkout antes de executar Node.js, Bash ou validação do package.json. Uma nova execução após a permissão explícita ainda está pendente; não declarar CI aprovado.
 - A integração na `main` não significa que o bot foi testado no Termux. A validação de runtime continua pendente.
 - `start.sh update` agora está na `main`, mas só funciona se a instalação do Termux for um clone Git limpo na branch `main`, com remote origin correto. Não presumir que a instalação atual atende a esse requisito.
+
+
+### 20.1. Resultado final da CI
+
+- O checkout Git tradicional falhou porque o runner tentou buscar o commit de 64 caracteres como remote ref e recebeu `couldn't find remote ref`.
+- O workflow foi ajustado para baixar o ZIP da branch `main` pela API do GitHub, sem `actions/checkout`.
+- Execução aprovada: run `46602237103`, commit `8adcd07bfe30c49452a4d3d15498910f94ec217b6ec7ea9e127c7099d45bcead`.
+- Etapas aprovadas: download do source archive, `node --check` em todos os JavaScript, `bash -n start.sh` e validação JSON de `package.json`.
+- Isso confirma sintaxe estática no runner Ubuntu/Node 20, não comportamento em Discord ou Termux.
