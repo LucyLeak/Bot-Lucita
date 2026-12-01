@@ -120,8 +120,13 @@ function createOnboarding({ store, mod, log = () => {} }) {
     if (!guild) throw new Error('Não encontrei esse servidor entre os servidores em que estou.');
     if (!await memberCanConfigure(guild, userId)) throw new Error('Você não tem mais permissão para configurar esse servidor.');
     const current = await store.getGuild(guild.id);
-    if (current && current.settings && current.settings.onboarding && current.settings.onboarding.completedAt) {
+    const onboarding = current && current.settings && current.settings.onboarding || {};
+    if (onboarding.completedAt) {
       throw new Error('A configuração inicial deste servidor já foi concluída. Use /config para alterar opções.');
+    }
+    if (onboarding.messageId && onboarding.channelId) {
+      const existingUrl = 'https://discord.com/channels/' + guild.id + '/' + onboarding.channelId + '/' + onboarding.messageId;
+      throw new Error('O assistente inicial já foi enviado. Abra a mensagem existente: ' + existingUrl + '. Para continuar, use /config.');
     }
     const channel = await guild.channels.fetch(channelId).catch(() => null);
     if (!channel || !channel.isTextBased() || typeof channel.send !== 'function') {
@@ -167,7 +172,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
       content:
         'Oi! A Lucita acabou de entrar em **' + guild.name + '**.\n\n' +
         'Vou enviar o assistente de configuração no servidor e no canal que você escolher. A configuração inicial começa com respostas desligadas, assistência sem provedor próprio, limite padrão de 30 respostas por pessoa/hora e banco próprio opcional.\n\n' +
-        'A IA não tem planos Básico/IA: o proprietário define a URL HTTPS, o modelo e a chave da API no painel. A chave é armazenada criptografada. Sem banco próprio, a memória da assistência fica temporária.\n\n' +
+        'A IA não tem planos Básico/IA: o proprietário do servidor define a URL HTTPS, o modelo e a chave da API no painel. A chave é armazenada criptografada. Sem banco próprio, a memória da assistência fica temporária. Administradores podem ajustar opções gerais, mas somente o proprietário configura IA e banco.\n\n' +
         'Selecione primeiro o servidor e depois o canal onde o painel deve aparecer.' + suffix,
       components: [new ActionRowBuilder().addComponents(menu)],
       allowedMentions: NO_PINGS
