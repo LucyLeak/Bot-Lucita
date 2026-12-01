@@ -94,3 +94,8 @@ Se a integração já tiver sido feita:
 - conferir o commit de merge na `main`;
 - aguardar validação no Termux antes de habilitar `PRIVATE_SQL_ENABLED=true`;
 - orientar a migração da instalação para clone Git antes de usar `Lucitaaabot update`, caso a instalação atual tenha sido feita por download manual.
+
+
+## 8. Modelo de ambiente
+
+Adicionado `.env.example` com placeholders para os campos obrigatórios e opcionais, inclusive as variáveis do PostgreSQL privado. O arquivo não contém credenciais reais. `start.sh` já orientava copiar esse arquivo para `.env`; agora o modelo existe. A cópia real deve ser preenchida manualmente e nunca enviada ao Git.

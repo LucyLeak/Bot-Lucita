@@ -797,3 +797,8 @@ A branch `phase-1/estrutura-modular` contém as fases 1 a 7. A `main` deve ser a
 
 Não declarar o bot pronto para produção apenas com CI de sintaxe.
 
+
+
+### 19.6. Modelo de ambiente
+
+Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, gateway, presença, dados locais, armazenamento multi-servidor e SQL privado. Ele não contém tokens, IDs reais ou connection strings. A instalação deve copiar o modelo para `.env` e preencher os valores necessários; nunca versionar o `.env` real.

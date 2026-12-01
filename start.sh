@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Uso: ./start.sh [start|stop|restart|status|logs|install|update]
-# Depois de rodar "./start.sh install" uma vez, use de qualquer pasta: Lucitaaabot [start|stop|restart|status|logs]
+# Depois de rodar "./start.sh install" uma vez, use de qualquer pasta: Lucitaaabot [start|stop|restart|status|logs|update]
 cd "$(dirname "$0")" || exit 1
 SESSION="lucitabot"
 LOG="$PWD/bot.log"

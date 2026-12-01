@@ -28,7 +28,7 @@ Bot de Discord em Node.js com Discord.js 14, organizado por domínios e executad
 
 ## Inicialização
 
-O bot exige Node.js 18 ou superior. No Termux, use o procedimento existente:
+O bot exige Node.js 18 ou superior. Copie `.env.example` para `.env` e preencha os valores obrigatórios sem publicar credenciais. No Termux, use o procedimento existente:
 
 ```bash
 ./start.sh install

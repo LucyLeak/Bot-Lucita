@@ -55,3 +55,8 @@ O `.env` real não foi alterado. Por padrão, o SQL privado fica desativado.
 5. Preservar `start.sh` e o ponto de entrada `bot.js`.
 6. Cada fase deve ter seu próprio log e atualizar `AI_CONTEXT.md`.
 7. Manter a `main` intocada até a integração final.
+
+
+## Modelo de ambiente
+
+`.env.example` foi adicionado com placeholders. Copie para `.env` e preencha os valores necessários na instalação; nunca versione ou compartilhe o `.env` real.
