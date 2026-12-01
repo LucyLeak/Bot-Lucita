@@ -49,4 +49,4 @@ A assistência pessoal continua funcionando em armazenamento local por padrão. 
 
 ## Estado do projeto
 
-As mudanças de reorganização e funcionalidades são desenvolvidas na branch `phase-1/estrutura-modular`. A `main` deve permanecer sem alterações até a conclusão das fases e a revisão final.
+As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). A execução no Termux e a validação de runtime continuam pendentes.

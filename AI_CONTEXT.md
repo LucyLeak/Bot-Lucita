@@ -802,3 +802,16 @@ Não declarar o bot pronto para produção apenas com CI de sintaxe.
 ### 19.6. Modelo de ambiente
 
 Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, gateway, presença, dados locais, armazenamento multi-servidor e SQL privado. Ele não contém tokens, IDs reais ou connection strings. A instalação deve copiar o modelo para `.env` e preencher os valores necessários; nunca versionar o `.env` real.
+
+
+---
+
+## 20. Integração final na main (2026-12-01)
+
+- As fases 1 a 7 foram integradas à `main` pelo PR #1.
+- Merge commit: `4bcbf736802f60acb45ebceaf311ff29bbd9d1cf9041b9d6863966d43a4b9ff5`.
+- A branch de desenvolvimento permanece disponível como histórico de trabalho.
+- Foi feito um commit adicional na `main` para declarar explicitamente `permissions: contents: read` no workflow de sintaxe: `0296210a720b1a70e459d9350f5f15302d5274ceeded291f08a3775b1ed5d703`.
+- As execuções anteriores do workflow falharam na etapa Checkout antes de executar Node.js, Bash ou validação do package.json. Uma nova execução após a permissão explícita ainda está pendente; não declarar CI aprovado.
+- A integração na `main` não significa que o bot foi testado no Termux. A validação de runtime continua pendente.
+- `start.sh update` agora está na `main`, mas só funciona se a instalação do Termux for um clone Git limpo na branch `main`, com remote origin correto. Não presumir que a instalação atual atende a esse requisito.

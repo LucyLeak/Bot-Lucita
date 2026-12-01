@@ -2,49 +2,54 @@
 
 Atualizado em 2026-12-01.
 
-## Branches
+## Estado do repositório
 
-- Produção/original: `main` (preservada durante o desenvolvimento).
-- Desenvolvimento: `phase-1/estrutura-modular`.
-- As fases 1 a 7 estão implementadas e commitadas na branch de desenvolvimento.
-- O resultado do workflow de sintaxe e o merge na `main` ainda estão pendentes.
-- Não executar deploy no Termux antes de revisar os riscos e preservar os dados.
+- Branch principal: `main`.
+- Branch de desenvolvimento: `phase-1/estrutura-modular`.
+- Fases 1 a 7 integradas na `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1).
+- Merge commit: `4bcbf736802f60acb45ebceaf311ff29bbd9d1cf9041b9d6863966d43a4b9ff5`.
+- Commit adicional de CI: `0296210a720b1a70e459d9350f5f15302d5274ceeded291f08a3775b1ed5d703`.
 
 ## Fases
 
 | Fase | Escopo | Situação |
 |---|---|---|
-| 1 | Reorganização dos módulos e imports | Implementada; runtime não testado |
-| 2 | Núcleo, registro de comandos e contrato do armazenamento | Implementada; runtime não testado |
-| 3 | Painel /config, setup e equipe | Implementada; interações não testadas |
-| 4 | Onboarding por DM e fallback | Implementada; Audit Log/DM não testados |
-| 5 | Permissões por ação e hierarquia | Implementada; permissões não testadas |
-| 6 | Memória pessoal com PostgreSQL privado e allowlist | Implementada; PostgreSQL/Termux não testados |
-| 7 | Auditoria final, CI de sintaxe, documentação e atualizador Termux | Implementada; CI e merge pendentes |
+| 1 | Reorganização dos módulos e imports | Integrada; runtime não testado |
+| 2 | Núcleo, registro de comandos e contrato do armazenamento | Integrada; runtime não testado |
+| 3 | Painel /config, setup e equipe | Integrada; interações não testadas |
+| 4 | Onboarding por DM e fallback | Integrada; Audit Log/DM não testados |
+| 5 | Permissões por ação e hierarquia | Integrada; permissões não testadas |
+| 6 | Memória pessoal com PostgreSQL privado e allowlist | Integrada; PostgreSQL/Termux não testados |
+| 7 | Auditoria, documentação e atualizador Termux | Integrada; CI pendente |
 
-## Estado de validação
+## Validação
 
-O trabalho foi feito diretamente no GitHub, sem acesso ao Termux, ao `.env` de produção, às dependências instaladas ou aos dados do celular. Nenhuma fase pode ser considerada validada em runtime.
+O trabalho foi feito diretamente no GitHub, sem acesso ao Termux, ao `.env` de produção, às dependências instaladas ou aos dados do celular. Nenhuma fase foi validada em runtime.
 
-Foi adicionado um workflow GitHub Actions para verificar:
-- sintaxe de todos os arquivos JavaScript;
-- sintaxe Bash de `start.sh`;
-- validade do `package.json`.
+O workflow GitHub Actions executa `node --check`, `bash -n start.sh` e valida o `package.json`. As execuções anteriores falharam na etapa Checkout, antes dos testes. Uma nova execução após adicionar permissão explícita de leitura ainda está pendente. Portanto, não declarar CI aprovado.
 
-O resultado do workflow ainda deve ser consultado após o commit final. Essas verificações não substituem testes reais com Discord, Audit Log, PostgreSQL e dados de produção.
-
-## Variáveis privadas novas
+## Variáveis privadas
 
 O código reconhece:
 - `PRIVATE_SQL_ENABLED`
 - `PRIVATE_DATABASE_URL`
 - `PRIVATE_SQL_ALLOWED_USERS`
 
-O `.env` real não foi alterado. Por padrão, o SQL privado fica desativado.
+O `.env` real não foi alterado. SQL privado fica desativado por padrão. O PostgreSQL local precisa ser instalado/configurado separadamente no Termux.
 
 ## Atualizador Termux
 
-`./start.sh update` está implementado, mas só pode ser usado após o merge na `main`, em um clone Git limpo na branch `main` com o remote correto. Cópias instaladas por ZIP/download manual não são atualizadas automaticamente.
+`./start.sh update` está na `main`. Só funciona em clone Git limpo na branch `main`, com remote origin correspondente ao repositório. Faz backup do `.env`, atualiza por fast-forward, instala dependências e reinicia. Não converte pastas instaladas por ZIP/download manual em clone Git.
+
+## Próximos passos antes do deploy
+
+1. Confirmar se a pasta atual do Termux é clone Git; se não, migrar a instalação com backup.
+2. Fazer backup de `.env` e de todos os dados locais.
+3. Atualizar arquivos para a `main` por procedimento seguro.
+4. Rodar `./start.sh install` e `./start.sh start`.
+5. Validar comandos, onboarding, permissões e persistência em servidor de teste.
+6. Só habilitar `PRIVATE_SQL_ENABLED=true` depois de configurar PostgreSQL local e banco separado.
+7. Verificar o workflow de sintaxe quando a etapa Checkout completar.
 
 ## Regras permanentes
 
@@ -54,9 +59,3 @@ O `.env` real não foi alterado. Por padrão, o SQL privado fica desativado.
 4. Não remover funcionalidades públicas sem substituição validada.
 5. Preservar `start.sh` e o ponto de entrada `bot.js`.
 6. Cada fase deve ter seu próprio log e atualizar `AI_CONTEXT.md`.
-7. Manter a `main` intocada até a integração final.
-
-
-## Modelo de ambiente
-
-`.env.example` foi adicionado com placeholders. Copie para `.env` e preencha os valores necessários na instalação; nunca versione ou compartilhe o `.env` real.

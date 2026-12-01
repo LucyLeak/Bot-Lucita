@@ -99,3 +99,15 @@ Se a integração já tiver sido feita:
 ## 8. Modelo de ambiente
 
 Adicionado `.env.example` com placeholders para os campos obrigatórios e opcionais, inclusive as variáveis do PostgreSQL privado. O arquivo não contém credenciais reais. `start.sh` já orientava copiar esse arquivo para `.env`; agora o modelo existe. A cópia real deve ser preenchida manualmente e nunca enviada ao Git.
+
+
+---
+
+## 9. Integração na main
+
+- PR #1: https://github.com/LucyLeak/Bot-Lucita/pull/1
+- Estado: merged.
+- Merge commit: `4bcbf736802f60acb45ebceaf311ff29bbd9d1cf9041b9d6863966d43a4b9ff5`.
+- Commit posterior no workflow de sintaxe: `0296210a720b1a70e459d9350f5f15302d5274ceeded291f08a3775b1ed5d703`, adicionando permissão explícita `contents: read` e desativando persistência de credenciais no checkout.
+- As execuções anteriores falharam na etapa Checkout. A execução após o ajuste ainda estava em andamento no momento deste registro. Nenhum resultado verde foi confirmado.
+- O merge foi realizado conforme a instrução da proprietária de integrar as fases somente depois de concluídas. O merge não significa validação no Termux ou prontidão para produção.
