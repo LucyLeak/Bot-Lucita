@@ -5,7 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const { fmtLocal } = require('../shared/lib');
 
-const FILES = ['messages.jsonl', 'facts.json', 'reminders.json', 'state.json', 'self.json'];
+const FILES = [
+  'messages.jsonl', 'facts.json', 'reminders.json', 'state.json', 'self.json',
+  'profile.json', 'hub.json', 'hub-messages.jsonl', 'hub-events.jsonl'
+];
 const NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}$/;
 
 function createBackup({ dataDir, tz, keep = 7, everyH = 24, log = () => {} }) {

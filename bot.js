@@ -40,7 +40,7 @@ const flag = (v, d) => (v === undefined || v === '' ? d : /^(1|on|true|sim|yes)$
 const CFG = {
   token: process.env.DISCORD_TOKEN || '',
   owner: (process.env.OWNER_ID || '').trim(),
-  base: (process.env.LUCITA_BASE_URL || 'https://lucitaaproxy.tailcafd42.ts.net/v1').replace(/\/+$/, ''),
+  base: (process.env.LUCITA_BASE_URL || '').trim().replace(/\/+$/, ''),
   key: process.env.LUCITA_API_KEY || gatewayKeyFallback(),
   model: process.env.LUCITA_MODEL || 'LUCITA_NEXUS',
   system: process.env.SYSTEM_PROMPT ||
@@ -55,6 +55,7 @@ const CFG = {
   privateDatabaseUrl: process.env.PRIVATE_DATABASE_URL || '',
   privateSqlAllowedUsers: [...new Set(String(process.env.PRIVATE_SQL_ALLOWED_USERS || '').split(',').map(x => x.trim()).filter(Boolean))],
   servers: flag(process.env.SERVER_MODE, false),
+  memberLog: flag(process.env.MEMBER_LOG, false),
   watch: flag(process.env.ONLINE_WATCH, true),
   greeting: flag(process.env.ONLINE_GREETING, true),
   greetCooldownMin: num(process.env.ONLINE_COOLDOWN_MIN, 60),
@@ -64,7 +65,15 @@ const CFG = {
 };
 if (!CFG.token) { console.error('[erro] DISCORD_TOKEN ausente no .env'); process.exit(1); }
 if (!/^\d{15,25}$/.test(CFG.owner)) { console.error('[erro] OWNER_ID ausente/inválido no .env (seu ID numérico do Discord)'); process.exit(1); }
-if (!CFG.key) { console.error('[erro] Sem chave do gateway (LUCITA_API_KEY ou GATEWAY_KEY em keys.env)'); process.exit(1); }
+if (!CFG.base) { console.error('[erro] LUCITA_BASE_URL ausente no .env; informe o endereço do seu gateway.'); process.exit(78); }
+try {
+  const gatewayUrl = new URL(CFG.base);
+  if (!['http:', 'https:'].includes(gatewayUrl.protocol)) throw new Error('protocolo inválido');
+} catch {
+  console.error('[erro] LUCITA_BASE_URL inválida; use uma URL http:// ou https:// válida.');
+  process.exit(78);
+}
+if (!CFG.key) { console.error('[erro] Sem chave do gateway (LUCITA_API_KEY ou GATEWAY_KEY em keys.env)'); process.exit(78); }
 if (CFG.privateSqlEnabled && !CFG.privateDatabaseUrl) {
   console.error('[erro] PRIVATE_SQL_ENABLED está ativo, mas PRIVATE_DATABASE_URL não foi definido.');
   process.exit(78);
@@ -195,6 +204,7 @@ async function readAttachments(msg) {
 // ------------------------------------------------------------ cliente
 const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages, GatewayIntentBits.DirectMessageTyping];
 if (CFG.servers) intents.push(GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageTyping);
+if (CFG.servers && CFG.memberLog) intents.push(GatewayIntentBits.GuildMembers);
 if (CFG.watch) intents.push(GatewayIntentBits.GuildPresences);
 const client = new Client({ intents, partials: [Partials.Channel, Partials.Message], allowedMentions: NO_PINGS });
 
@@ -206,7 +216,7 @@ const privateStore = CFG.privateSqlEnabled ? createPrivateStore({
   url: CFG.privateDatabaseUrl, ownerId: CFG.owner, allowedUserIds: CFG.privateSqlAllowedUsers, log
 }) : null;
 let privateSqlReady = false;
-const mod = createMod({ store, vault, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir, register: false,
+const mod = createMod({ store, vault, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir, register: false, memberLog: CFG.servers && CFG.memberLog,
   aiModel: (process.env.LUCITA_MOD_MODEL || '').trim() });   // LUCITA_MOD_MODEL: modelo simples só para motivos de moderação (opcional)
 mod.attach(client);
 // Assistente dos OUTROS servidores/membros: usa a IA e o banco de cada servidor (nunca os seus); você segue no fluxo pessoal abaixo.
@@ -428,7 +438,9 @@ client.on('interactionCreate', async i => {
       if (!process.env.TMUX) return void await i.editReply('⚠️ Não estou rodando pelo ./start.sh (tmux), então não voltaria sozinha. Reinicie manualmente.');
       mem.state.restartedAt = Date.now(); mem.saveState();
       await i.editReply('🔄 Reiniciando… volto em alguns segundos.');
-      setTimeout(() => { client.destroy(); process.exit(0); }, 800);
+      setTimeout(() => {
+        shutdown('RESTART').catch(e => { log('[restart] falha no encerramento:', e.message); process.exit(1); });
+      }, 800);
       return;
     }
     if (cmd === 'limpar') { mem.clearContext(ch); chat.reset(ch); return void await i.editReply('🧹 Assunto novo. A memória permanente continua guardada.'); }
@@ -505,6 +517,10 @@ async function onReady() {
       'Para não ver mais este aviso, coloque ONLINE_WATCH=0 no .env.').catch(e => log('[aviso] não consegui avisar na DM:', e.message));
   }
   if (CFG.watch && !client.guilds.cache.size) log('[aviso] o bot não está em nenhum servidor: sem servidor em comum não há como ver quando você fica online');
+  if (CFG.privateSqlEnabled && !privateSqlReady) {
+    sendOwner('⚠️ O PostgreSQL privado está configurado, mas não foi ativado. Estou usando a memória local nesta sessão. Confira os logs [private-sql] e, se houver divergência, preserve os dois arquivos de backup antes de qualquer recuperação.')
+      .catch(e => log('[aviso] não consegui avisar sobre o PostgreSQL privado:', e.message));
+  }
   fetch(`${CFG.base}/models`, { headers: { authorization: `Bearer ${CFG.key}` }, signal: AbortSignal.timeout(10000) })
     .then(r => log(r.ok ? '[ok] gateway respondeu' : `[aviso] gateway respondeu HTTP ${r.status} (chave certa?)`))
     .catch(e => log('[aviso] gateway inacessível agora:', e.message));
@@ -517,10 +533,13 @@ client.once('ready', onReady);
 client.on('error', e => log('[client] erro:', e.message));
 client.on('shardError', e => log('[shard] erro:', e.message));
 process.on('unhandledRejection', e => log('[unhandledRejection]', e && e.message ? e.message : e));
-process.on('uncaughtException', e => { log('[uncaughtException]', e.stack || e.message); process.exit(1); });
+process.on('uncaughtException', e => {
+  log('[uncaughtException]', e.stack || e.message);
+  shutdown('UNCAUGHT_EXCEPTION', 1).catch(err => { log('[shutdown] erro fatal:', err.message); process.exit(1); });
+});
 let fallbackChild = null;
 let shutdownPromise = null;
-function shutdown(sig) {
+function shutdown(sig, exitCode = 0) {
   if (shutdownPromise) return shutdownPromise;
   shutdownPromise = (async () => {
     log(`[${sig}] encerrando`);
@@ -532,7 +551,7 @@ function shutdown(sig) {
     catch (e) { log('[shutdown] falha ao fechar PostgreSQL privado:', e.message); }
     try { if (store && typeof store.close === 'function') await store.close(); }
     catch (e) { log('[shutdown] falha ao fechar armazenamento multi-servidor:', e.message); }
-    process.exit(0);
+    process.exit(exitCode);
   })();
   return shutdownPromise;
 }
@@ -558,7 +577,7 @@ loginBot().catch(async e => {
   const msg = String((e && e.message) || e);
   if (/disallowed intents/i.test(msg)) {
     if (CFG.watch) {
-      log('[aviso] O "Presence Intent" está desligado no portal do Discord. Subindo sem o vigia de presença.');
+      log('[aviso] O Discord recusou um privileged intent. Tentando subir sem o Presence Intent; se o erro persistir, confira também Message Content Intent e Server Members Intent.');
       log('[aviso] Para ligar: discord.com/developers/applications > seu app > Bot > Privileged Gateway Intents > Presence Intent.');
       client.destroy();
       try { if (privateStore) await privateStore.close(); } catch (closeError) { log('[private-sql] falha ao fechar antes do fallback:', closeError.message); }
@@ -569,7 +588,7 @@ loginBot().catch(async e => {
       fallbackChild.on('exit', code => process.exit(code == null ? 1 : code));
       return;
     }
-    log('[erro] Intent não permitido pelo portal do Discord. Se SERVER_MODE=on, ligue o "Message Content Intent" (Bot > Privileged Gateway Intents) ou use SERVER_MODE=off.');
+    log('[erro] Intent privilegiado não permitido pelo Discord. Com SERVER_MODE=true, confira Message Content Intent; com MEMBER_LOG=true, confira também Server Members Intent. Desative apenas os recursos que não pretende usar.');
     process.exit(78);   // 78 = erro de configuração: o start.sh não reinicia
   }
   if (/token/i.test(msg)) { log('[erro] DISCORD_TOKEN inválido. Gere um novo em Bot > Reset Token.'); process.exit(78); }

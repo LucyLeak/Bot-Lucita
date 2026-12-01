@@ -144,7 +144,7 @@ A rota de pesquisa usa o nome de modelo derivado `{LUCITA_MODEL}:research` no co
 
 - `DISCORD_TOKEN`: token do bot, obrigatório.
 - `OWNER_ID`: ID numérico da dona, obrigatório.
-- `LUCITA_BASE_URL`: base do gateway; padrão observado: `https://lucitaaproxy.tailcafd42.ts.net/v1`.
+- `LUCITA_BASE_URL`: URL base obrigatória do gateway, sem endpoint padrão embutido no código. Deve ser configurada no `.env`.
 - `LUCITA_API_KEY`: chave do gateway; aceita fallback em `keys.env`.
 - `LUCITA_MODEL`: modelo; padrão `LUCITA_NEXUS`.
 - `SYSTEM_PROMPT`: prompt base da assistente; tem um padrão em português brasileiro.
@@ -824,3 +824,18 @@ Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, ga
 - Execução aprovada: run `46602237103`, commit `8adcd07bfe30c49452a4d3d15498910f94ec217b6ec7ea9e127c7099d45bcead`.
 - Etapas aprovadas: download do source archive, `node --check` em todos os JavaScript, `bash -n start.sh` e validação JSON de `package.json`.
 - Isso confirma sintaxe estática no runner Ubuntu/Node 20, não comportamento em Discord ou Termux.
+
+
+## 21. Correções de integridade e intents (2026-12-01)
+
+- A URL do gateway não possui mais fallback privado embutido em `bot.js`; `LUCITA_BASE_URL` é obrigatória e validada como URL HTTP(S). O endereço deve existir somente no `.env` local.
+- A reconciliação da memória privada compara snapshots completos: estado, mensagens (incluindo texto, edição e exclusão), fatos e lembretes. Se as cópias local e PostgreSQL divergirem e ambas contiverem dados, o bot não sobrescreve nenhuma delas; salva as duas em `DATA_DIR/backups/private-sql-conflicts/` e mantém a sessão em modo local até a divergência ser resolvida.
+- Se apenas uma das cópias tiver dados, ela é preservada e sincronizada. Snapshots idênticos podem ser hidratados normalmente.
+- Após falha de gravação PostgreSQL, a recuperação envia o snapshot local atual e não executa em seguida uma operação antiga da fila, evitando reverter alterações recentes. O flush também é tentado em encerramento, reinício e exceção fatal.
+- Backups locais incluem agora `profile.json` e os arquivos JSON/JSONL do armazenamento multi-servidor local (`hub.json`, `hub-messages.jsonl`, `hub-events.jsonl`). Isso não substitui backup independente de bancos PostgreSQL.
+- A remoção de integrantes da equipe valida IDs Discord com a expressão regular correta e registra IDs inválidos ignorados.
+- A busca de autoconhecimento reconhece nomes-base de arquivos dentro de `src/` e compara `self.js` pelo nome-base.
+- `MEMBER_LOG=false` por padrão. Para registrar entrada/saída de membros, use `SERVER_MODE=true`, `MEMBER_LOG=true` e habilite **Server Members Intent** no Developer Portal. O listener já existente só é conectado quando essa opção está ativa.
+- `SERVER_MODE=false` continua desativando mensagens e eventos de servidor; isso é intencional, não uma falha do assistente pessoal.
+
+Essas mudanças foram revisadas estaticamente no repositório. A validação de inicialização, Discord real e PostgreSQL ainda precisa ser feita no Termux, com backup prévio de `data/` e do banco.

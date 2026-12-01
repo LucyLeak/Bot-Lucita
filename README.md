@@ -30,12 +30,14 @@ Na primeira instalação, o editor nano abrirá o arquivo `.env`. Preencha pelo 
 | --- | --- |
 | `DISCORD_TOKEN` | Token do bot, obtido no Discord Developer Portal, na página **Bot** da aplicação. |
 | `OWNER_ID` | Seu ID numérico de usuário do Discord, com o Modo Desenvolvedor ativado para copiá-lo. |
+| `LUCITA_BASE_URL` | URL base do seu gateway, terminando normalmente em `/v1`. É obrigatória e não há endpoint padrão embutido. |
 | `LUCITA_API_KEY` | Chave do gateway de IA. Se estiver vazia, o bot tenta ler `GATEWAY_KEY` em `~/.ecolucitaaa/gateway/keys.env`. |
 
 As demais opções estão comentadas em `.env.example`. Alguns detalhes importantes:
 
 - `SERVER_MODE=false` mantém os recursos de conversa em servidores desativados. Para ativá-los, altere para `SERVER_MODE=true`.
 - Com `SERVER_MODE=true`, habilite **Message Content Intent** em Discord Developer Portal → sua aplicação → **Bot** → **Privileged Gateway Intents**.
+- `MEMBER_LOG=true` junto de `SERVER_MODE=true` registra entradas e saídas de membros. Habilite também **Server Members Intent**; mantenha desligado se não precisar desses eventos.
 - `ONLINE_WATCH=true` permite acompanhar presença. Para isso, habilite também **Presence Intent** no mesmo local. Se não quiser esse recurso, use `ONLINE_WATCH=false`.
 - `MASTER_KEY` é recomendada para proteger credenciais externas salvas pelo bot. Gere uma chave com:
   ```bash

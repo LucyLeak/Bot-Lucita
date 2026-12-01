@@ -31,9 +31,13 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
     const copy = value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
     persistenceQueue = persistenceQueue.then(async () => {
       if (persistenceError) {
+        // O snapshot atual já contém todas as alterações locais, inclusive a operação que
+        // acabou de entrar na fila. Não execute depois o payload antigo: ele pode reverter
+        // uma edição/remoção mais recente.
         await persistence.replaceMemory(persistenceUserId, localSnapshot());
         persistenceError = null;
         log('[private-sql] sincronização completa recuperou alterações locais pendentes');
+        return;
       }
       await persistence[method](persistenceUserId, copy);
     }).catch(e => {
@@ -206,8 +210,60 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
     Object.assign(state, DEFAULT_STATE, snapshot.state || {});
   }
 
+  function stableValue(value) {
+    if (Array.isArray(value)) return value.map(stableValue);
+    if (value && typeof value === 'object') {
+      return Object.keys(value).sort().reduce((out, key) => {
+        out[key] = stableValue(value[key]);
+        return out;
+      }, {});
+    }
+    return value;
+  }
+
+  function normalizedSnapshot(snapshot) {
+    const s = snapshot || {};
+    return {
+      state: stableValue(s.state || {}),
+      messages: (s.messages || []).map(m => ({
+        id: Number(m.id), t: Number(m.t), ch: String(m.ch || ''),
+        role: String(m.role || ''), text: String(m.text || ''), deleted: !!m.deleted
+      })).sort((a, b) => a.id - b.id),
+      facts: (s.facts || []).map(f => ({
+        id: Number(f.id), t: Number(f.t), text: String(f.text || '')
+      })).sort((a, b) => a.id - b.id),
+      reminders: (s.reminders || []).map(r => ({
+        id: Number(r.id), kind: String(r.kind || ''), due: r.due == null ? null : Number(r.due),
+        text: String(r.text || ''), done: !!r.done, created: Number(r.created)
+      })).sort((a, b) => a.id - b.id)
+    };
+  }
+
+  function snapshotHasData(snapshot) {
+    const s = normalizedSnapshot(snapshot);
+    return !!(s.messages.length || s.facts.length || s.reminders.length ||
+      JSON.stringify(s.state) !== JSON.stringify(stableValue(DEFAULT_STATE)));
+  }
+
+  function snapshotsEqual(a, b) {
+    return JSON.stringify(normalizedSnapshot(a)) === JSON.stringify(normalizedSnapshot(b));
+  }
+
+  function backupPersistenceConflict(local, remote) {
+    const root = path.join(dir, 'backups', 'private-sql-conflicts');
+    fs.mkdirSync(root, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid;
+    const target = path.join(root, stamp);
+    fs.mkdirSync(target, { recursive: false });
+    fs.writeFileSync(path.join(target, 'local.json'), JSON.stringify(local, null, 2), { flag: 'wx' });
+    fs.writeFileSync(path.join(target, 'postgresql.json'), JSON.stringify(remote, null, 2), { flag: 'wx' });
+    return target;
+  }
+
   function mirrorSnapshotToDisk() {
-    fs.writeFileSync(FILE.msgs, MSGS.map(m => JSON.stringify({ t: m.t, ch: m.ch, role: m.role, text: m.text, deleted: !!m.deleted })).join('\n') + (MSGS.length ? '\n' : ''));
+    const tmp = FILE.msgs + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, MSGS.map(m => JSON.stringify({ t: m.t, ch: m.ch, role: m.role, text: m.text, deleted: !!m.deleted })).join('\n') + (MSGS.length ? '\n' : ''));
+    fs.renameSync(tmp, FILE.msgs);
     writeJSON(FILE.facts, FACTS);
     writeJSON(FILE.rems, REMS);
     writeJSON(FILE.state, state);
@@ -217,25 +273,43 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
     if (!adapter) return 'local';
     await adapter.init();
     const loaded = await adapter.loadMemory(String(userId));
+    const local = localSnapshot();
+    let source = 'migrated-local-to-postgresql';
+
     if (loaded) {
-      restoreSnapshot(loaded);
-      mirrorSnapshotToDisk();
-      log('[private-sql] memória carregada do PostgreSQL');
+      const localHasData = snapshotHasData(local);
+      const remoteHasData = snapshotHasData(loaded);
+      if (localHasData && remoteHasData && !snapshotsEqual(local, loaded)) {
+        const backupDir = backupPersistenceConflict(local, loaded);
+        throw new Error('memória local e PostgreSQL divergentes; nenhuma cópia foi sobrescrita. Backups completos: ' + backupDir);
+      }
+      if (localHasData && !remoteHasData) {
+        await adapter.replaceMemory(String(userId), local);
+        log('[private-sql] memória local preservada e sincronizada; PostgreSQL continha apenas estado vazio');
+      } else {
+        restoreSnapshot(loaded);
+        mirrorSnapshotToDisk();
+        source = 'postgresql';
+        log('[private-sql] memória carregada do PostgreSQL');
+      }
     } else {
-      await adapter.replaceMemory(String(userId), localSnapshot());
+      await adapter.replaceMemory(String(userId), local);
       log('[private-sql] memória local inicial copiada para PostgreSQL');
     }
+
     persistence = adapter;
     persistenceUserId = String(userId);
     persistenceError = null;
-    return loaded ? 'postgresql' : 'migrated-local-to-postgresql';
+    return source;
   }
 
   async function flushPersistence() {
+    if (!persistence) return;
     await persistenceQueue;
-    if (persistenceError && persistence) {
+    if (persistenceError) {
       await persistence.replaceMemory(persistenceUserId, localSnapshot());
       persistenceError = null;
+      log('[private-sql] alterações locais pendentes sincronizadas no encerramento');
     }
   }
 

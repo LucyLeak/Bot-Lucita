@@ -58,7 +58,7 @@ const DEFS = () => [
 ];
 
 // ------------------------------------------------------------------ módulo
-function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true }) {
+function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true, memberLog = false }) {
   const owners = new Set(ownerIds.map(String));
 
   const permissions = createPermissions({ store, ownerIds });
@@ -317,7 +317,10 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         for (const selected of i.values) {
           const split = selected.indexOf(':');
           const type = selected.slice(0, split), id = selected.slice(split + 1);
-          if (!['user', 'role'].includes(type) || !/^\\d{15,25}$/.test(id)) continue;
+          if (!['user', 'role'].includes(type) || !/^\d{15,25}$/.test(id)) {
+            log('[mod] ID inválido ignorado ao remover integrante da equipe');
+            continue;
+          }
           const removed = await store.delStaff(i.guildId, type, id);
           if (removed) await store.logEvent({ guild_id: i.guildId, kind: 'staff.remove', actor_id: i.user.id, target_id: id, payload: { type: type, source: 'config-panel' } });
         }
@@ -520,8 +523,10 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       await store.logMessage({ guild_id: m.guildId, channel_id: m.channelId, message_id: m.id, user_id: m.author.id, role: 'user', content: `(editada) ${m.content}` });
     }));
     client.on(Events.MessageDelete, safe('messageDelete', m => m.guildId && store.markMessage(m.guildId, m.id, { deleted: true })));   // o texto continua guardado como evidência
-    client.on(Events.GuildMemberAdd, safe('memberAdd', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.join', actor_id: m.id, payload: { created: m.user.createdTimestamp } })));
-    client.on(Events.GuildMemberRemove, safe('memberRemove', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.leave', actor_id: m.id })));
+    if (memberLog) {
+      client.on(Events.GuildMemberAdd, safe('memberAdd', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.join', actor_id: m.id, payload: { created: m.user.createdTimestamp } })));
+      client.on(Events.GuildMemberRemove, safe('memberRemove', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.leave', actor_id: m.id })));
+    }
 
     const purge = safe('retenção', async () => {
       for (const g of await store.listGuilds()) await store.purgeOld(g.id, g.retention_days).catch(e => log(`[mod] retenção ${g.id}:`, e.message));

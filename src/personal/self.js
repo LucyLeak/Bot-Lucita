@@ -176,9 +176,16 @@ function createSelf({ root, dataDir, tz, log = () => {}, enabled = true, onChang
       picked.set(i, c); used += len; return true;
     };
     // arquivo citado pelo nome: traz o começo dele
-    for (const f of files) if (q.includes(norm(f.name))) chunks.forEach((c, i) => { if (c.file === f.name) take(c, i); });
+    for (const f of files) {
+      const baseName = path.posix.basename(f.name);
+      if (q.includes(norm(f.name)) || q.includes(norm(baseName))) {
+        chunks.forEach((c, i) => { if (c.file === f.name) take(c, i); });
+      }
+    }
     const aboutSelf = /self\.js|autoconhec|ler (o )?meu (proprio )?codigo|me conhec|se conhec/.test(q);   // self.js tem palavras-chave que poluem a busca
-    for (const h of index.search(query, 10)) if (aboutSelf || chunks[h.id].file !== 'self.js') take(chunks[h.id], h.id);
+    for (const h of index.search(query, 10)) {
+      if (aboutSelf || path.posix.basename(chunks[h.id].file) !== 'self.js') take(chunks[h.id], h.id);
+    }
     if (!picked.size) return '';
     const body = [...picked].sort((a, b) => a[0] - b[0]).map(([, c]) => `--- ${c.file} (linhas ${c.from}-${c.to}) ---\n${c.text}`).join('\n');
     return `TRECHOS DO MEU PRÓPRIO CÓDIGO (relevantes para esta conversa):\n${body}`;
