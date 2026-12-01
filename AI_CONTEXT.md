@@ -894,3 +894,8 @@ Os comandos de histórico, notas, avisos e status usam `Moderate Members` como p
 ### Pré-requisito de armazenamento de credenciais
 
 Os formulários de IA e banco próprio exigem `MASTER_KEY` configurada no ambiente do bot. Quando ausente, os controles de configuração ficam desabilitados e as tentativas diretas também são rejeitadas. Nenhuma chave de API ou URL PostgreSQL é armazenada sem criptografia.
+
+
+### Requisito de chave mestra
+
+`MASTER_KEY` não é opcional para os formulários de configuração de IA e PostgreSQL por servidor. O bot recusa salvar credenciais sem criptografia; a página Assistência desabilita os controles e explica o requisito. A chave é definida pela proprietária da instalação no `.env`, nunca pelo administrador do servidor.

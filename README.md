@@ -39,7 +39,7 @@ As demais opções estão comentadas em `.env.example`. Alguns detalhes importan
 - Com `SERVER_MODE=true`, habilite **Message Content Intent** em Discord Developer Portal → sua aplicação → **Bot** → **Privileged Gateway Intents**.
 - `MEMBER_LOG=true` junto de `SERVER_MODE=true` registra entradas e saídas de membros. Habilite também **Server Members Intent**; mantenha desligado se não precisar desses eventos.
 - `ONLINE_WATCH=true` permite acompanhar presença. Para isso, habilite também **Presence Intent** no mesmo local. Se não quiser esse recurso, use `ONLINE_WATCH=false`.
-- `MASTER_KEY` é recomendada para proteger credenciais externas salvas pelo bot. Gere uma chave com:
+- `MASTER_KEY` é obrigatória para configurar IA e bancos PostgreSQL próprios dos servidores, pois as credenciais são criptografadas antes de serem salvas. Sem ela, os formulários ficam desabilitados. Gere uma chave com:
   ```bash
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   ```
