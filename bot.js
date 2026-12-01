@@ -216,11 +216,12 @@ const privateStore = CFG.privateSqlEnabled ? createPrivateStore({
   url: CFG.privateDatabaseUrl, ownerId: CFG.owner, allowedUserIds: CFG.privateSqlAllowedUsers, log
 }) : null;
 let privateSqlReady = false;
-const mod = createMod({ store, vault, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir, register: false, memberLog: CFG.servers && CFG.memberLog,
-  aiModel: (process.env.LUCITA_MOD_MODEL || '').trim() });   // LUCITA_MOD_MODEL: modelo simples só para motivos de moderação (opcional)
-mod.attach(client);
 // Assistente dos OUTROS servidores/membros: usa a IA e o banco de cada servidor (nunca os seus); você segue no fluxo pessoal abaixo.
 const assistant = createAssistant({ store, vault, log, ownerId: CFG.owner });
+// Moderação recebe o serviço de assistência para configurar a IA e o banco pelo painel.
+const mod = createMod({ store, vault, assistant, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir, register: false, memberLog: CFG.servers && CFG.memberLog,
+  aiModel: (process.env.LUCITA_MOD_MODEL || '').trim() });
+mod.attach(client);
 assistant.attach(client);
 const onboarding = createOnboarding({ store, mod, log });
 onboarding.attach(client);
@@ -390,9 +391,7 @@ const personalCommands = [
   new SlashCommandBuilder().setName('status').setDescription('Gateway, memória e presença'),
   new SlashCommandBuilder().setName('reiniciar').setDescription('Reinicia o bot para aplicar mudanças no código'),
   new SlashCommandBuilder().setName('ajuda').setDescription('Lista o que eu sei fazer'),
-  new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve'),
-  new SlashCommandBuilder().setName('sql').setDescription('Armazenamento SQL privado')
-    .addSubcommand(s => s.setName('status').setDescription('Verifica o armazenamento privado e sua autorização'))
+  new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve')
 ]; 
 const commands = buildCommandRegistry({
   personal: personalCommands.map(c => c.toJSON()),
@@ -409,22 +408,13 @@ async function replyLong(i, text) {
 client.on('interactionCreate', async i => {
   if (!i.isChatInputCommand()) return;
   if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação e assistente dos servidores têm seus próprios handlers
-  if (i.commandName === 'sql') {
-    if (!privateStore || !privateSqlReady || !privateStore.isAuthorized(i.user.id)) {
-      return void i.reply({ content: '🔒 O armazenamento SQL privado está desativado ou você não está na lista de pessoas autorizadas.', flags: EPHEMERAL }).catch(() => {});
-    }
-  } else if (i.user.id !== CFG.owner) {
+  if (i.user.id !== CFG.owner) {
     return void i.reply({ content: 'Este é um assistente pessoal privado.', flags: EPHEMERAL }).catch(() => {});
   }
   try {
     await i.deferReply();
     const ch = i.channelId, cmd = i.commandName;
     const sub = i.options.getSubcommand(false);
-    if (cmd === 'sql') {
-      if (sub !== 'status' || !privateStore || !privateSqlReady) return void await i.editReply('Armazenamento SQL privado indisponível; a memória está usando o modo local.');
-      const status = await privateStore.status(i.user.id);
-      return void await i.editReply('🗄️ PostgreSQL privado conectado. Seu usuário está autorizado. Os dados da assistência pessoal permanecem isolados do armazenamento dos servidores.');
-    }
 
     if (cmd === 'perfil') return void await replyLong(i, chat.profileText());
     if (cmd === 'ajuda') {
