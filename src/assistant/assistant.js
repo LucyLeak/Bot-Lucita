@@ -38,14 +38,13 @@ const DEFS = () => {
 };
 const OWN = new Set(['privacidade']);
 
-function createAssistant({ store, vault = null, log = () => {}, ownerId = '', post = netsafe.safePost, parseHttps = netsafe.parseHttps }) {
+function createAssistant({ store, vault = null, log = () => {}, ownerId = '', post = netsafe.safePost }) {
   const ram = new Map();           // `${g}:${u}:${ch}` → { turns: [{role, content}], at }
   const usage = new Map();         // `${g}:${u}` → [timestamps]
   const last = new Map();          // `${g}:${u}` → timestamp da última resposta
   const busy = new Set();          // `${g}:${u}` em andamento
   const gBusy = new Map();         // g → conversas em andamento
   const hinted = new Map();        // g → quando avisamos que falta configurar a IA
-  const lastErr = new Map();       // g → { at, msg } (só o dono do servidor vê, em /ia status)
 
   // ---------------------------------------------------------------- IA do servidor
   async function providerFor(g) {
@@ -67,11 +66,6 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     out = String(out || '').trim();
     if (!out) throw new Error('o modelo devolveu uma resposta vazia');
     return out;
-  }
-
-  function normalizeBase(raw) {
-    const s = String(raw || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
-    return { base: s, host: parseHttps(s).hostname };       // lança se não for https público (a checagem de IP acontece de novo na conexão)
   }
 
   // ---------------------------------------------------------------- conversa
@@ -160,7 +154,6 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
     usage.set(key, [...hits, now]); last.set(key, now); busy.add(key); gBusy.set(g, (gBusy.get(g) || 0) + 1);
     try { await respond(msg, prov); }
     catch (e) {
-      lastErr.set(g, { at: Date.now(), msg: clip(String(e.message).split(prov.key).join('***'), 200) });
       log(`[ia] servidor ${g}: ${String(e.message).split(prov.key).join('***')}`);
       await msg.reply({ content: '⚠️ A IA deste servidor não respondeu agora. Tente de novo em instantes.', allowedMentions: NOPING }).catch(() => {});
     } finally { busy.delete(key); gBusy.set(g, Math.max(0, (gBusy.get(g) || 1) - 1)); }
@@ -171,38 +164,6 @@ function createAssistant({ store, vault = null, log = () => {}, ownerId = '', po
   const guardOwner = i => { if (!isServerOwner(i)) fail('Só o dono do servidor mexe na IA do servidor.'); };
 
   const RUN = {
-    async ia(i) {
-      guardOwner(i);
-      const sub = i.options.getSubcommand(), g = i.guildId;
-      if (sub === 'remover') {
-        const ok = await store.delProvider('guild', g);
-        if (ok) await store.logEvent({ guild_id: g, kind: 'ia.remove', actor_id: i.user.id });
-        return ok ? '✅ IA removida. O bot deixa de conversar neste servidor (a moderação continua).' : 'Este servidor não tinha IA configurada.';
-      }
-      if (sub === 'status') {
-        const p = await store.getProvider('guild', g), gr = await store.getGuild(g), own = await store.getGuildDb(g), e = lastErr.get(g);
-        let host = '';
-        if (p) { try { host = new URL(p.base_url).hostname; } catch { host = '?'; } }
-        return [
-          p ? `🤖 IA: **${p.model}** em ${host} (chave guardada criptografada)` : '🤖 IA: não configurada (`/ia configurar`)',
-          `💬 Respostas nos canais: ${gr && gr.reply_mode ? 'ligadas' : 'desligadas (`/config respostas:true`)'}`,
-          `🧠 Memória dos membros: ${own ? 'no banco deste servidor (anotações e histórico por membro)' : 'só na conversa (nada é salvo). Para guardar, use `/banco conectar`'}`,
-          e ? `⚠️ Último erro (${Math.round((Date.now() - e.at) / 60000)} min atrás): ${e.msg}` : ''
-        ].filter(Boolean).join('\n');
-      }
-      // configurar
-      if (!vault || !vault.enabled) fail('O dono do bot ainda não configurou a MASTER_KEY, então não posso guardar sua chave com segurança.');
-      let n; try { n = normalizeBase(i.options.getString('url', true)); } catch (e) { fail(`URL inválida: ${clip(e.message, 100)}. Use um endereço https público, como https://api.exemplo.com/v1`); }
-      const model = i.options.getString('modelo', true).trim(), key = i.options.getString('chave', true).trim();
-      try { await callModel({ base: n.base, model, key }, [{ role: 'user', content: 'Responda apenas: ok' }], { maxTokens: 16, timeoutMs: 30000 }); }
-      catch (e) { fail(`Não consegui falar com essa IA: ${clip(String(e.message).split(key).join('***'), 160)}`); }
-      await store.setProvider('guild', g, { base_url: n.base, model, key_enc: vault.enc(key) });
-      await store.logEvent({ guild_id: g, kind: 'ia.configure', actor_id: i.user.id, payload: { host: n.host, model } });
-      lastErr.delete(g);
-      const own = await store.getGuildDb(g);
-      return `✅ IA configurada: **${model}** em ${n.host}. A chave fica criptografada e nunca é mostrada.\nLigue as respostas com \`/config respostas:true\`. Memória dos membros: ${own ? 'no banco do servidor' : 'só na conversa, sem salvar nada (use `/banco conectar` para guardar)'}.`;
-    },
-
     async privacidade(i) {
       const g = i.guildId, u = i.user.id, sub = i.options.getSubcommand();
       if (sub === 'apagar') {
