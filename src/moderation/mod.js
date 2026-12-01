@@ -142,7 +142,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     const back = row(button('page:home', 'Voltar ao início', ButtonStyle.Primary));
 
     if (page === 'owner') {
-      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar o plano e a IA de moderação.');
+      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar a IA de moderação.');
       const embed = new EmbedBuilder().setTitle('Configurações · Proprietária do bot').setColor(0x9b59b6)
         .setDescription('Estas opções usam recursos privados da proprietária do bot e não podem ser alteradas por administradores do servidor.')
         .addFields(
@@ -275,7 +275,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         await i.deferReply({ flags: EPH });
         if (action === 'modal-provider') {
           if (!vault || !vault.enabled) fail('O cofre não está habilitado. A proprietária do bot precisa configurar MASTER_KEY.');
-          const rawUrl = i.fields.getTextInputValue('url').trim().replace(/\\/+$/, '').replace(/\\/chat\\/completions$/i, '');
+          const rawUrl = i.fields.getTextInputValue('url').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
           const model = i.fields.getTextInputValue('model').trim(), key = i.fields.getTextInputValue('key').trim();
           if (!model || !key) fail('Modelo e chave são obrigatórios.');
           const parsed = netsafe.parseHttps(rawUrl);
