@@ -67,7 +67,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     const actor = await memberFor(c.i);
     if (m && actor && c.i.user.id !== c.guild.ownerId && c.lv !== 'owner' &&
       actor.roles.highest.comparePositionTo(m.roles.highest) <= 0) {
-      fail('Essa pessoa tem cargo igual ou acima do seu.');    }
+      fail('Essa pessoa tem cargo igual ou acima do seu.');
+    }
     return m;
   }
 
@@ -141,7 +142,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     const back = row(button('page:home', 'Voltar ao início', ButtonStyle.Primary));
 
     if (page === 'owner') {
-      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar a IA de moderação.');      const embed = new EmbedBuilder().setTitle('Configurações · Proprietária do bot').setColor(0x9b59b6)
+      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar o plano e a IA de moderação.');
+      const embed = new EmbedBuilder().setTitle('Configurações · Proprietária do bot').setColor(0x9b59b6)
         .setDescription('Estas opções usam recursos privados da proprietária do bot e não podem ser alteradas por administradores do servidor.')
         .addFields(
           { name: 'IA de moderação', value: yes(gr.mod_ai), inline: true },
@@ -218,7 +220,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       const embed = new EmbedBuilder().setTitle('Configurações · Equipe').setColor(0x5865f2)
         .setDescription((lines.length ? lines.join('\n') : 'Nenhum moderador adicional cadastrado.') +
           '\n\nA detecção automática do Discord continua ativa. ' + staff.length + ' cadastro(s) manual(is).');
-      const components = [        row(new RoleSelectMenuBuilder().setCustomId(CONFIG_ID + ':staff-role-add').setPlaceholder('Adicionar cargos como moderadores').setMinValues(1).setMaxValues(5)),
+      const components = [
+        row(new RoleSelectMenuBuilder().setCustomId(CONFIG_ID + ':staff-role-add').setPlaceholder('Adicionar cargos como moderadores').setMinValues(1).setMaxValues(5)),
         row(new UserSelectMenuBuilder().setCustomId(CONFIG_ID + ':staff-user-add').setPlaceholder('Adicionar pessoas como moderadoras').setMinValues(1).setMaxValues(5))
       ];
       if (staff.length) {
@@ -272,7 +275,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         await i.deferReply({ flags: EPH });
         if (action === 'modal-provider') {
           if (!vault || !vault.enabled) fail('O cofre não está habilitado. A proprietária do bot precisa configurar MASTER_KEY.');
-          const rawUrl = i.fields.getTextInputValue('url').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+          const rawUrl = i.fields.getTextInputValue('url').trim().replace(/\\/+$/, '').replace(/\\/chat\\/completions$/i, '');
           const model = i.fields.getTextInputValue('model').trim(), key = i.fields.getTextInputValue('key').trim();
           if (!model || !key) fail('Modelo e chave são obrigatórios.');
           const parsed = netsafe.parseHttps(rawUrl);
@@ -301,7 +304,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         const patch = {}; patch[value] = !gr[value];
         await store.upsertGuild(i.guildId, patch);
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = i.message && i.message.embeds && i.message.embeds[0] && /Assistência/.test(i.message.embeds[0].title || '') ? 'assistant' : 'general';
+        page = 'general';
       } else if (action === 'retention' && i.isStringSelectMenu()) {
         const days = Number(i.values[0]);
         if (!Number.isInteger(days) || days < 1 || days > 3650) fail('Período de retenção inválido.');
@@ -342,7 +345,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         const patch = { tier: value };
         await store.upsertGuild(i.guildId, patch);
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'owner';      } else if (action === 'owner-quota' && i.isStringSelectMenu()) {
+        page = 'owner';
+      } else if (action === 'owner-quota' && i.isStringSelectMenu()) {
         if (!owners.has(i.user.id)) fail('Somente a proprietária do bot pode alterar a cota.');
         const quotaValue = Number(i.values[0]);
         if (!Number.isInteger(quotaValue) || quotaValue < 0 || quotaValue > 10000) fail('Cota inválida.');
@@ -375,8 +379,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       const mine = e instanceof UserError;
       if (!mine) log('[mod] painel /config falhou:', e.message);
       const content = mine ? '❌ ' + e.message : '⚠️ Não consegui aplicar essa alteração. Abra /config novamente.';
-      if (i.deferred) await i.editReply({ content }).catch(() => {});
-      else if (i.replied) await i.followUp({ content, flags: EPH }).catch(() => {});
+      if (i.deferred || i.replied) await i.followUp({ content, flags: EPH }).catch(() => {});
       else await i.reply({ content, flags: EPH }).catch(() => {});
     }
     return true;
@@ -417,7 +420,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       return done(c, 'timeout', user.id, r, { expires: Date.now() + ms, extra: ` · ${fmtDur(ms)}` });
     } },
     untimeout: { min: 'mod', async run(c) {
-      const user = c.o.getUser('usuario', true), m = await c.guild.members.fetch(user.id).catch(() => null);      if (!m) fail('Essa pessoa não está no servidor.');
+      const user = c.o.getUser('usuario', true), m = await c.guild.members.fetch(user.id).catch(() => null);
+      if (!m) fail('Essa pessoa não está no servidor.');
       const r = await why(c, 'untimeout', null);
       await m.timeout(null, audit(c, r));
       await revertLast(c.guild.id, user.id, 'timeout');
@@ -472,7 +476,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
 
   };
 
-  async function handle(i) {                      // comandos e componentes do painel    if (!i.isChatInputCommand()) return handleConfigComponent(i);
+  async function handle(i) {                      // comandos e componentes do painel
+    if (!i.isChatInputCommand()) return handleConfigComponent(i);
     const h = Object.prototype.hasOwnProperty.call(H, i.commandName) ? H[i.commandName] : null;
     if (!h) return false;
     if (!i.inGuild()) { await i.reply({ content: 'Este comando só funciona dentro de um servidor.', flags: EPH }).catch(() => {}); return true; }
@@ -546,6 +551,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     client.on(Events.MessageDelete, safe('messageDelete', m => m.guildId && store.markMessage(m.guildId, m.id, { deleted: true })));   // o texto continua guardado como evidência
     client.on(Events.GuildMemberAdd, safe('memberAdd', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.join', actor_id: m.id, payload: { created: m.user.createdTimestamp } })));
     client.on(Events.GuildMemberRemove, safe('memberRemove', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.leave', actor_id: m.id })));
+
     const purge = safe('retenção', async () => {
       for (const g of await store.listGuilds()) await store.purgeOld(g.id, g.retention_days).catch(e => log(`[mod] retenção ${g.id}:`, e.message));
     });
