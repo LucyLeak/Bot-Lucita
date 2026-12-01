@@ -97,7 +97,8 @@ const self = createSelf({
     if (!drift.length) { codeNoted = ''; return; }
     codeNoteTimer = setTimeout(() => {
       const key = drift.join(',');
-      if (key === codeNoted || !client.isReady()) return;      codeNoted = key;
+      if (key === codeNoted || !client.isReady()) return;
+      codeNoted = key;
       sendOwner(`🛠️ Meu código mudou em disco (${drift.join(', ')}), mas ainda estou rodando a versão antiga. Use /reiniciar quando quiser aplicar.\n-# aviso automático`)
         .catch(e => log('[self] não consegui avisar da mudança:', e.message));
     }, 60000);
@@ -196,6 +197,7 @@ const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages, Gat
 if (CFG.servers) intents.push(GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageTyping);
 if (CFG.watch) intents.push(GatewayIntentBits.GuildPresences);
 const client = new Client({ intents, partials: [Partials.Channel, Partials.Message], allowedMentions: NO_PINGS });
+
 // Moderação / gerenciamento de servidor (mod.js). A IA que escreve motivos usa o MESMO gateway/modelo deste bot (askGateway).
 // register:false = os comandos entram no registro único lá embaixo (senão o put() deste arquivo os apagaria).
 const vault = createVault(process.env.MASTER_KEY);
@@ -295,7 +297,8 @@ async function generateGreeting(pend, gap, status) {
 }
 
 let onlineBusy = false;
-async function onOwnerOnline(gap, status) {  if (onlineBusy) return;
+async function onOwnerOnline(gap, status) {
+  if (onlineBusy) return;
   onlineBusy = true;
   try {
     const now = Date.now();
@@ -392,7 +395,8 @@ async function replyLong(i, text) {
 }
 
 client.on('interactionCreate', async i => {
-  if (!i.isChatInputCommand()) return;  if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação e assistente dos servidores têm seus próprios handlers
+  if (!i.isChatInputCommand()) return;
+  if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação e assistente dos servidores têm seus próprios handlers
   if (i.user.id !== CFG.owner) {
     return void i.reply({ content: 'Este é um assistente pessoal privado.', flags: EPHEMERAL }).catch(() => {});
   }
@@ -481,7 +485,8 @@ async function onReady() {
   } catch (e) { log('[aviso] falha ao registrar slash commands:', e.message); }
   for (const g of client.guilds.cache.values()) {
     const p = g.presences && g.presences.cache.get(CFG.owner);
-    if (p) { ownerStatus = p.status; statusSince = Date.now(); break; }  }
+    if (p) { ownerStatus = p.status; statusSince = Date.now(); break; }
+  }
   if (process.env.LUCITA_FALLBACK) {
     sendOwner('⚠️ **Presence Intent desligado** no portal do Discord: não consigo ver quando você fica online (recados e saudação ficam parados). ' +
       'Para ligar: Developer Portal > seu app > Bot > Privileged Gateway Intents > Presence Intent, e reinicie o bot. ' +
