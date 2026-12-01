@@ -2,6 +2,8 @@
 
 Atualizado em 2026-12-01.
 
+A Fase 8 está em `fix/configuration-centralization`; consulte `PHASE8_LOG.md`. Ainda não foi validada em runtime.
+
 ## Estado do repositório
 
 - Branch principal: `main`.
@@ -21,6 +23,7 @@ Atualizado em 2026-12-01.
 | 5 | Permissões por ação e hierarquia | Integrada; permissões não testadas |
 | 6 | Memória pessoal com PostgreSQL privado e allowlist | Integrada; PostgreSQL/Termux não testados |
 | 7 | Auditoria, documentação e atualizador Termux | Integrada; CI de sintaxe aprovada |
+| 8 | Onboarding por DM, painel unificado e remoção de comandos técnicos | Branch de correção; CI e testes Discord pendentes |
 
 ## Validação
 
