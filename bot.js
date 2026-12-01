@@ -12,6 +12,8 @@ const {
   Client, GatewayIntentBits, Partials, ChannelType, SlashCommandBuilder, REST, Routes
 } = require('discord.js');
 const { clip, splitMessage, fmtLocal } = require('./src/shared/lib');
+const { loadEnvFile } = require('./src/core/env');
+const { buildCommandRegistry } = require('./src/core/command-registry');
 const { createMemory } = require('./src/personal/memory');
 const { createSelf, scrub } = require('./src/personal/self');
 const { createBackup } = require('./src/personal/backup');
@@ -22,15 +24,6 @@ const { createMod } = require('./src/moderation/mod');
 const { createAssistant } = require('./src/assistant/assistant');
 
 // ------------------------------------------------------------ config
-function loadEnvFile(file) {
-  try {
-    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-      if (line.trim().startsWith('#')) continue;
-      const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
-      if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-    }
-  } catch { /* sem .env */ }
-}
 loadEnvFile(path.join(__dirname, '.env'));
 
 function gatewayKeyFallback() {
@@ -335,7 +328,7 @@ async function tick() {
 }
 
 // ------------------------------------------------------------ slash commands
-const commands = [
+const personalCommands = [
   new SlashCommandBuilder().setName('memoria').setDescription('Sua memória de longo prazo')
     .addSubcommand(s => s.setName('listar').setDescription('Lista os fatos guardados'))
     .addSubcommand(s => s.setName('buscar').setDescription('Busca em fatos e conversas antigas')
@@ -357,7 +350,12 @@ const commands = [
   new SlashCommandBuilder().setName('reiniciar').setDescription('Reinicia o bot para aplicar mudanças no código'),
   new SlashCommandBuilder().setName('ajuda').setDescription('Lista o que eu sei fazer'),
   new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve')
-].map(c => c.toJSON()).concat(mod.commandsJSON(), assistant.commandsJSON());   // + moderação (/ban, /setup, /config...)
+]; 
+const commands = buildCommandRegistry({
+  personal: personalCommands.map(c => c.toJSON()),
+  moderation: mod.commandsJSON(),
+  assistant: assistant.commandsJSON()
+}, log);
 
 async function replyLong(i, text) {
   const chunks = splitMessage(text || '(vazio)');
@@ -477,10 +475,21 @@ client.on('shardError', e => log('[shard] erro:', e.message));
 process.on('unhandledRejection', e => log('[unhandledRejection]', e && e.message ? e.message : e));
 process.on('uncaughtException', e => { log('[uncaughtException]', e.stack || e.message); process.exit(1); });
 let fallbackChild = null;
+let shutdownPromise = null;
+function shutdown(sig) {
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    log(`[${sig}] encerrando`);
+    if (fallbackChild) fallbackChild.kill(sig);
+    client.destroy();
+    try { if (store && typeof store.close === 'function') await store.close(); }
+    catch (e) { log('[shutdown] falha ao fechar armazenamento:', e.message); }
+    process.exit(0);
+  })();
+  return shutdownPromise;
+}
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
-  log(`[${sig}] encerrando`);
-  if (fallbackChild) fallbackChild.kill(sig);
-  client.destroy(); process.exit(0);
+  shutdown(sig).catch(e => { log('[shutdown] erro:', e.message); process.exit(1); });
 });
 
 client.login(CFG.token).catch(e => {

@@ -7,7 +7,7 @@
  * - Nenhum comando daqui mexe nos comandos que o bot.js já registra (só cria/atualiza os próprios).
  */
 const { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits: PF, Events } = require('discord.js');
-const { clip, fmtLocal, stripReasoning } = require('../../src/shared/lib');
+const { clip, fmtLocal, stripReasoning } = require('../shared/lib');
 
 const EPH = 64;                                   // flag "ephemeral" (só quem usou vê)
 const NOPING = { parse: [] };

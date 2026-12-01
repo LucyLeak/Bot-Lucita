@@ -521,3 +521,42 @@ O utilitário `wire-mod.js` continua na raiz e agora valida/carrega os módulos 
 Esta fase é estrutural. Não implementa o novo painel `/config`, onboarding por DM, novas permissões, alteração de hierarquia, remoção funcional de `/staff`, nem mudanças no modelo de armazenamento. Esses itens pertencem às fases seguintes.
 
 A existência da branch não significa que o código foi validado no Termux. Antes de integrar em produção, execute as verificações estáticas e os testes de inicialização no ambiente real, com backup dos dados e do código.
+
+---
+
+## 14. Atualização de arquitetura — Fase 2 (2026-12-01)
+
+A Fase 2 organiza responsabilidades do núcleo e formaliza o contrato de armazenamento. As alterações estão na branch `phase-1/estrutura-modular`.
+
+### 14.1. Núcleo
+
+- `src/core/env.js`: carregamento do `.env`, sem sobrescrever variáveis que já existam no processo.
+- `src/core/command-registry.js`: composição dos comandos pessoais, de moderação e da assistente dos servidores em uma lista única.
+- `bot.js` importa esses serviços, mas continua na raiz como entrypoint.
+- O registro de comandos agora detecta nomes duplicados com definições diferentes e interrompe a montagem com erro explícito; definições idênticas são deduplicadas.
+- O encerramento por SIGINT/SIGTERM tenta fechar o armazenamento antes de encerrar o processo.
+
+### 14.2. Contrato de armazenamento
+
+`src/storage/store.js` agora valida os métodos obrigatórios que os módulos consumidores utilizam e torna `init()` e `close()` idempotentes. O método `verifyGuildDb()` permanece específico/opcional do PostgreSQL, pois a implementação local não conecta bancos externos.
+
+A seleção atual foi preservada:
+- Com `DATABASE_URL`: PostgreSQL.
+- Sem `DATABASE_URL`: armazenamento local JSON/JSONL.
+
+Não houve alteração de schema, diretório de dados, provedor selecionado ou variáveis de ambiente.
+
+### 14.3. Separação de dados e limites
+
+Os dados multi-servidor continuam isolados por `guild_id`, e os dados do assistente por `guild_id` e `user_id`, conforme as implementações existentes. Esta fase não migra dados pessoais para PostgreSQL e não cria ainda um banco privado da dona/allowlist de usuários. Essa integração deve ser implementada junto da fase de assistência pessoal, com variáveis de ambiente próprias e sem reaproveitar a conexão de dados públicos dos servidores.
+
+O comando de conexão de banco de terceiros continua limitado ao banco informado pelo próprio servidor; não deve ser confundido com acesso ao banco privado da dona do bot.
+
+### 14.4. Correções de caminho
+
+O import de utilitários em `src/moderation/mod.js` foi normalizado para `../shared/lib`, evitando referência redundante à raiz.
+
+### 14.5. Limites de validação
+
+O trabalho foi realizado diretamente na branch remota, sem execução no Termux e sem acesso ao `.env` ou aos dados de produção. Não declarar inicialização, conexão PostgreSQL ou comportamento Discord validados em runtime até executar a checklist local.
+
