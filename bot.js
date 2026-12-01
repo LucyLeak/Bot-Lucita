@@ -97,8 +97,7 @@ const self = createSelf({
     if (!drift.length) { codeNoted = ''; return; }
     codeNoteTimer = setTimeout(() => {
       const key = drift.join(',');
-      if (key === codeNoted || !client.isReady()) return;
-      codeNoted = key;
+      if (key === codeNoted || !client.isReady()) return;      codeNoted = key;
       sendOwner(`🛠️ Meu código mudou em disco (${drift.join(', ')}), mas ainda estou rodando a versão antiga. Use /reiniciar quando quiser aplicar.\n-# aviso automático`)
         .catch(e => log('[self] não consegui avisar da mudança:', e.message));
     }, 60000);
@@ -197,7 +196,6 @@ const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages, Gat
 if (CFG.servers) intents.push(GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageTyping);
 if (CFG.watch) intents.push(GatewayIntentBits.GuildPresences);
 const client = new Client({ intents, partials: [Partials.Channel, Partials.Message], allowedMentions: NO_PINGS });
-
 // Moderação / gerenciamento de servidor (mod.js). A IA que escreve motivos usa o MESMO gateway/modelo deste bot (askGateway).
 // register:false = os comandos entram no registro único lá embaixo (senão o put() deste arquivo os apagaria).
 const vault = createVault(process.env.MASTER_KEY);
@@ -297,8 +295,7 @@ async function generateGreeting(pend, gap, status) {
 }
 
 let onlineBusy = false;
-async function onOwnerOnline(gap, status) {
-  if (onlineBusy) return;
+async function onOwnerOnline(gap, status) {  if (onlineBusy) return;
   onlineBusy = true;
   try {
     const now = Date.now();
@@ -381,8 +378,6 @@ const personalCommands = [
   new SlashCommandBuilder().setName('reiniciar').setDescription('Reinicia o bot para aplicar mudanças no código'),
   new SlashCommandBuilder().setName('ajuda').setDescription('Lista o que eu sei fazer'),
   new SlashCommandBuilder().setName('perfil').setDescription('O que aprendi sobre como você escreve'),
-  new SlashCommandBuilder().setName('sql').setDescription('Armazenamento SQL privado')
-    .addSubcommand(s => s.setName('status').setDescription('Verifica o armazenamento privado e sua autorização'))
 ]; 
 const commands = buildCommandRegistry({
   personal: personalCommands.map(c => c.toJSON()),
@@ -397,25 +392,14 @@ async function replyLong(i, text) {
 }
 
 client.on('interactionCreate', async i => {
-  if (!i.isChatInputCommand()) return;
-  if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação e assistente dos servidores têm seus próprios handlers
-  if (i.commandName === 'sql') {
-    if (!privateStore || !privateSqlReady || !privateStore.isAuthorized(i.user.id)) {
-      return void i.reply({ content: '🔒 O armazenamento SQL privado está desativado ou você não está na lista de pessoas autorizadas.', flags: EPHEMERAL }).catch(() => {});
-    }
-  } else if (i.user.id !== CFG.owner) {
+  if (!i.isChatInputCommand()) return;  if (mod.owns(i.commandName) || assistant.owns(i.commandName)) return;   // moderação e assistente dos servidores têm seus próprios handlers
+  if (i.user.id !== CFG.owner) {
     return void i.reply({ content: 'Este é um assistente pessoal privado.', flags: EPHEMERAL }).catch(() => {});
   }
   try {
     await i.deferReply();
     const ch = i.channelId, cmd = i.commandName;
     const sub = i.options.getSubcommand(false);
-    if (cmd === 'sql') {
-      if (sub !== 'status' || !privateStore || !privateSqlReady) return void await i.editReply('Armazenamento SQL privado indisponível; a memória está usando o modo local.');
-      const status = await privateStore.status(i.user.id);
-      return void await i.editReply('🗄️ PostgreSQL privado conectado. Seu usuário está autorizado. Os dados da assistência pessoal permanecem isolados do armazenamento dos servidores.');
-    }
-
     if (cmd === 'perfil') return void await replyLong(i, chat.profileText());
     if (cmd === 'ajuda') {
       return void await replyLong(i, '**O que eu sei fazer:**\n' + commands.map(c => {
@@ -497,8 +481,7 @@ async function onReady() {
   } catch (e) { log('[aviso] falha ao registrar slash commands:', e.message); }
   for (const g of client.guilds.cache.values()) {
     const p = g.presences && g.presences.cache.get(CFG.owner);
-    if (p) { ownerStatus = p.status; statusSince = Date.now(); break; }
-  }
+    if (p) { ownerStatus = p.status; statusSince = Date.now(); break; }  }
   if (process.env.LUCITA_FALLBACK) {
     sendOwner('⚠️ **Presence Intent desligado** no portal do Discord: não consigo ver quando você fica online (recados e saudação ficam parados). ' +
       'Para ligar: Developer Portal > seu app > Bot > Privileged Gateway Intents > Presence Intent, e reinicie o bot. ' +
