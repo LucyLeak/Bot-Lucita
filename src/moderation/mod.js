@@ -197,6 +197,10 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
         ? await assistant.getConfig(guild.id)
         : { configured: false, model: '', host: '', persistent: false, lastError: null };
       const ownDb = ai.persistent;
+      const canDb = store.kind === 'pg' && !!(vault && vault.enabled) && typeof store.verifyGuildDb === 'function';
+      const dbHint = canDb
+        ? 'Conexão opcional: histórico, fatos e registros do servidor podem ser armazenados no PostgreSQL próprio.'
+        : 'Indisponível até a proprietária do bot configurar DATABASE_URL e MASTER_KEY nesta instalação.';
       const embed = new EmbedBuilder().setTitle('Configurações · Assistência').setColor(0x5865f2)
         .setDescription('A assistência usa uma API configurada pelo próprio servidor. Ela nunca utiliza o gateway privado da proprietária do bot. Não há planos Básico/IA: cada servidor define URL, modelo, chave e limite.')
         .addFields(
@@ -214,10 +218,6 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
           button('assistant-ai-open', ai.configured ? 'Alterar IA' : 'Configurar IA', ButtonStyle.Primary),
           button('assistant-ai-remove', 'Remover IA', ButtonStyle.Danger).setDisabled(!ai.configured)
         ));
-        const canDb = store.kind === 'pg' && !!(vault && vault.enabled) && typeof store.verifyGuildDb === 'function';
-        const dbHint = canDb
-          ? 'O PostgreSQL é opcional. Se conectado, histórico, fatos e registros do servidor usam esse banco.'
-          : 'A conexão fica indisponível até a proprietária do bot configurar DATABASE_URL e MASTER_KEY nesta instalação.';
         controls.push(row(
           button('assistant-db-open', ownDb ? 'Alterar banco PostgreSQL' : 'Conectar banco PostgreSQL', ButtonStyle.Primary).setDisabled(!canDb),
           button('assistant-db-remove', 'Remover banco próprio', ButtonStyle.Danger).setDisabled(!ownDb)
