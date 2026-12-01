@@ -33,7 +33,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
   }
 
   async function findInviter(guild, client) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.BotAdd, limit: 10 });
         const entry = [...logs.entries.values()]
@@ -45,7 +45,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
         log('[onboarding] não consegui consultar Audit Log de ' + guild.id + ': ' + e.message);
         return null;
       }
-      if (attempt === 0) await sleep(900);
+      if (attempt < 2) await sleep(1200);
     }
     return null;
   }

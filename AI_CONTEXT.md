@@ -867,7 +867,7 @@ Esta seção descreve o comportamento atual e substitui referências antigas a `
 
 - Removidos do registro de comandos slash: `/setup`, `/ia configurar|status|remover`, `/banco conectar|status|remover` e `/sql status`.
 - Comandos pessoais da proprietária recebem `default_member_permissions=0`: ficam ocultos para membros comuns em servidores e continuam disponíveis em DM, sujeitos à verificação de `OWNER_ID`.
-- Comandos de moderação recebem permissões padrão alinhadas à ação: Ban Members, Kick Members, Moderate Members ou Manage Messages. Histórico e status de moderação usam a união dessas permissões.
+- Comandos de moderação recebem permissões padrão alinhadas à ação: Ban Members, Kick Members, Moderate Members ou Manage Messages. Histórico, notas, avisos e status usam Moderate Members como permissão padrão única; permissões múltiplas combinadas seriam avaliadas como requisito conjunto pelo Discord.
 - `/privacidade` continua disponível aos membros para consultar/apagar seus próprios dados.
 - O comando pessoal `/status` apresenta se a memória privada está usando PostgreSQL ou arquivos locais; não existe mais um comando público separado para esse estado.
 
@@ -882,3 +882,10 @@ Esta seção descreve o comportamento atual e substitui referências antigas a `
 ### Nota de permissões padrão dos comandos
 
 Os comandos de histórico, notas, avisos e status usam `Moderate Members` como permissão padrão do Discord. O uso de uma combinação OR de várias permissões em `default_member_permissions` não implementa um requisito "qualquer uma"; essa propriedade é um bitfield único. Administradores podem conceder exceções para cargos/pessoas em **Configurações do servidor → Integrações → Lucita → Comandos**. Os cadastros manuais da página Equipe continuam sendo verificados pelo bot, mas a visibilidade do slash command também precisa ser permitida pelo Discord.
+
+
+### 22.5. Diagnóstico da instalação
+
+- A página **Instalação** aparece na raiz de `/config` apenas para o ID da proprietária global do bot.
+- Ela mostra se o armazenamento central usa PostgreSQL ou arquivos locais, o estado do PostgreSQL privado pessoal, se `MASTER_KEY` e gateway global estão configurados, o modelo global e os recursos de servidor.
+- Nenhuma URL, senha, token, chave de API ou string de conexão é exibida. Esta página substitui a necessidade de `/sql status` para diagnóstico da memória privada.

@@ -56,7 +56,7 @@ const DEFS = () => [
 ];
 
 // ------------------------------------------------------------------ módulo
-function createMod({ store, ask = null, vault = null, assistant = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true, memberLog = false }) {
+function createMod({ store, ask = null, vault = null, assistant = null, ownerDiagnostics = () => ({}), log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true, memberLog = false }) {
   const owners = new Set(ownerIds.map(String));
 
   const permissions = createPermissions({ store, ownerIds });
@@ -150,6 +150,26 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
     const settings = gr.settings && typeof gr.settings === 'object' ? gr.settings : {};
     const hourly = Number(settings.assistant_hourly_limit) || 30;
     const canOwnerManage = String(actorId) === String(guild.ownerId) || owners.has(String(actorId));
+
+    if (page === 'installation') {
+      if (!owners.has(String(actorId))) fail('Esta página é exclusiva da proprietária global do bot.');
+      const status = ownerDiagnostics() || {};
+      const yesNo = value => value ? 'Configurado' : 'Não configurado';
+      const embed = new EmbedBuilder().setTitle('Configurações · Instalação')
+        .setColor(0x9b59b6)
+        .setDescription('Diagnóstico da instalação do bot. Endereços, senhas, tokens e chaves nunca são exibidos aqui.')
+        .addFields(
+          { name: 'Banco central dos servidores', value: status.centralPostgres ? 'PostgreSQL central (DATABASE_URL)' : 'Arquivos JSON/JSONL locais', inline: true },
+          { name: 'PostgreSQL privado pessoal', value: !status.privateSqlEnabled ? 'Desativado' : status.privateSqlReady ? 'Conectado e ativo' : 'Configurado, mas não ativo · veja os logs [private-sql]', inline: true },
+          { name: 'Criptografia (MASTER_KEY)', value: yesNo(status.masterKeyConfigured), inline: true },
+          { name: 'Gateway global', value: yesNo(status.gatewayConfigured), inline: true },
+          { name: 'Modelo global', value: String(status.globalModel || 'Não definido').slice(0, 100), inline: true },
+          { name: 'Modo de servidores', value: status.serverMode ? 'Ativado' : 'Desativado', inline: true },
+          { name: 'Registro de entrada/saída', value: status.memberLogEnabled ? 'Ativado' : 'Desativado', inline: true }
+        )
+        .setFooter({ text: 'Diagnóstico sem exposição de credenciais ou URLs privadas.' });
+      return { embeds: [embed], components: [back], allowedMentions: NOPING };
+    }
 
     if (page === 'general') {
       const embed = new EmbedBuilder().setTitle('Configurações · Geral').setColor(0x5865f2)
@@ -276,10 +296,12 @@ function createMod({ store, ask = null, vault = null, assistant = null, log = ()
         { name: 'Registros', value: gr.log_channel ? '<#' + gr.log_channel + '>' : 'Canal ainda não configurado.', inline: false },
         { name: 'Assistência', value: 'Provedor de IA, persistência e limite por pessoa.', inline: false }
       ).setFooter({ text: 'As alterações são salvas por servidor.' });
-    return { embeds: [embed], components: [
+    const homeComponents = [
       row(button('page:general', 'Geral'), button('page:moderation', 'Moderação'), button('page:team', 'Equipe')),
       row(button('page:logs', 'Registros'), button('page:assistant', 'Assistência'))
-    ], allowedMentions: NOPING };
+    ];
+    if (owners.has(String(actorId))) homeComponents.push(row(button('page:installation', 'Instalação')));
+    return { embeds: [embed], components: homeComponents, allowedMentions: NOPING };
   }
 
   async function handleConfigModal(i, type) {

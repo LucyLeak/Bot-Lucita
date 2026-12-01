@@ -219,8 +219,21 @@ let privateSqlReady = false;
 // Assistente dos OUTROS servidores/membros: usa a IA e o banco de cada servidor (nunca os seus); você segue no fluxo pessoal abaixo.
 const assistant = createAssistant({ store, vault, log, ownerId: CFG.owner });
 // Moderação recebe o serviço de assistência para configurar a IA e o banco pelo painel.
-const mod = createMod({ store, vault, assistant, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir, register: false, memberLog: CFG.servers && CFG.memberLog,
-  aiModel: (process.env.LUCITA_MOD_MODEL || '').trim() });
+const mod = createMod({
+  store, vault, assistant, ask: askGateway, log, ownerIds: [CFG.owner], dataDir: CFG.dataDir,
+  register: false, memberLog: CFG.servers && CFG.memberLog,
+  ownerDiagnostics: () => ({
+    centralPostgres: store.kind === 'pg',
+    privateSqlEnabled: CFG.privateSqlEnabled,
+    privateSqlReady,
+    masterKeyConfigured: !!vault.enabled,
+    gatewayConfigured: !!(CFG.base && CFG.key),
+    globalModel: CFG.model,
+    serverMode: CFG.servers,
+    memberLogEnabled: CFG.servers && CFG.memberLog
+  }),
+  aiModel: (process.env.LUCITA_MOD_MODEL || '').trim()
+});
 mod.attach(client);
 assistant.attach(client);
 const onboarding = createOnboarding({ store, mod, log });

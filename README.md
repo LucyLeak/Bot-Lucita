@@ -163,7 +163,8 @@ As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLe
 - `/setup` não é um comando slash. O assistente inicial é enviado por DM quando a Lucita entra no servidor e é concluído pelo botão no painel publicado.
 - IA, modelo, URL HTTPS e banco PostgreSQL próprio são administrados na página **Assistência**. A URL e a chave da IA são específicas do servidor e nunca são herdadas do gateway privado da proprietária do bot.
 - A página **Moderação** concentra o controle da IA que sugere motivos e sua cota; isso não é um plano de IA para o bot.
-- `/ia`, `/banco` e `/sql` deixaram de ser comandos slash. O status do armazenamento pessoal aparece no comando pessoal `/status`.
+- A página **Instalação**, visível somente para a proprietária global do bot, substitui o antigo `/sql status` e mostra o estado do PostgreSQL pessoal, banco central, gateway e criptografia sem expor URLs ou segredos.
+- `/ia`, `/banco` e `/sql` deixaram de ser comandos slash. O comando pessoal `/status` continua mostrando um resumo do armazenamento pessoal.
 - Comandos pessoais são ocultos nas guildas por padrão e continuam restritos à proprietária em DM. Comandos de moderação recebem permissões padrão específicas do Discord.
 
 
