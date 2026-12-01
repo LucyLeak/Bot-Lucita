@@ -69,7 +69,7 @@ if (CFG.privateSqlEnabled && !CFG.privateDatabaseUrl) {
   console.error('[erro] PRIVATE_SQL_ENABLED está ativo, mas PRIVATE_DATABASE_URL não foi definido.');
   process.exit(78);
 }
-if (CFG.privateSqlAllowedUsers.some(id => !/^\d{15,25}$/.test(id))) {
+if (CFG.privateSqlEnabled && CFG.privateSqlAllowedUsers.some(id => !/^\d{15,25}$/.test(id))) {
   console.error('[erro] PRIVATE_SQL_ALLOWED_USERS contém um ID Discord inválido.');
   process.exit(78);
 }
@@ -481,16 +481,6 @@ client.on('interactionCreate', async i => {
 let started = false;
 async function onReady() {
   if (started) return; started = true;
-  if (privateStore) {
-    try {
-      const source = await mem.usePersistence(privateStore, CFG.owner);
-      log('[private-sql] memória pessoal ativa em PostgreSQL (' + source + ')');
-      privateSqlReady = true;
-    } catch (e) {
-      log('[private-sql] armazenamento privado indisponível; a assistência continuará no modo local:', e.message);
-      await privateStore.close().catch(() => {});
-    }
-  }
   self.start();   // começa a ler o próprio código e a vigiar mudanças em disco
   backup.start(); // backup diário da memória
   if (mem.state.restartedAt) {
@@ -550,13 +540,29 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
   shutdown(sig).catch(e => { log('[shutdown] erro:', e.message); process.exit(1); });
 });
 
-client.login(CFG.token).catch(e => {
+async function loginBot() {
+  if (privateStore) {
+    try {
+      const source = await mem.usePersistence(privateStore, CFG.owner);
+      log('[private-sql] memória pessoal ativa em PostgreSQL (' + source + ')');
+      privateSqlReady = true;
+    } catch (e) {
+      log('[private-sql] armazenamento privado indisponível; a assistência continuará no modo local:', e.message);
+      await privateStore.close().catch(() => {});
+    }
+  }
+  return client.login(CFG.token);
+}
+
+loginBot().catch(async e => {
   const msg = String((e && e.message) || e);
   if (/disallowed intents/i.test(msg)) {
     if (CFG.watch) {
       log('[aviso] O "Presence Intent" está desligado no portal do Discord. Subindo sem o vigia de presença.');
       log('[aviso] Para ligar: discord.com/developers/applications > seu app > Bot > Privileged Gateway Intents > Presence Intent.');
       client.destroy();
+      try { if (privateStore) await privateStore.close(); } catch (closeError) { log('[private-sql] falha ao fechar antes do fallback:', closeError.message); }
+      try { if (store) await store.close(); } catch (closeError) { log('[storage] falha ao fechar antes do fallback:', closeError.message); }
       fallbackChild = require('child_process').spawn(process.execPath, [__filename], {
         stdio: 'inherit', env: { ...process.env, ONLINE_WATCH: '0', LUCITA_FALLBACK: '1' }
       });

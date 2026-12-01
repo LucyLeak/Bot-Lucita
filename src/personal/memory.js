@@ -207,7 +207,7 @@ function createMemory({ dir, tz, turns = 12, factsBudget = 3500, memBudget = 350
   }
 
   function mirrorSnapshotToDisk() {
-    fs.writeFileSync(FILE.msgs, MSGS.map(m => JSON.stringify({ t: m.t, ch: m.ch, role: m.role, text: m.text, deleted: !!m.deleted })).join('\\n') + (MSGS.length ? '\\n' : ''));
+    fs.writeFileSync(FILE.msgs, MSGS.map(m => JSON.stringify({ t: m.t, ch: m.ch, role: m.role, text: m.text, deleted: !!m.deleted })).join('\n') + (MSGS.length ? '\n' : ''));
     writeJSON(FILE.facts, FACTS);
     writeJSON(FILE.rems, REMS);
     writeJSON(FILE.state, state);

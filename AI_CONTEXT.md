@@ -742,3 +742,58 @@ Para PostgreSQL executando no próprio Termux/celular, a URL pode apontar para `
 - A memória local permanece como espelho/backup. Em caso de falha SQL, a sincronização será tentada novamente, mas é necessário validar a recuperação após interrupções abruptas.
 - A versão efetivamente instalada do Node, npm e pg não foi verificada.
 
+---
+
+## 19. Auditoria final e atualização do Termux — Fase 7 (2026-12-01)
+
+### 19.1. Verificações estáticas feitas remotamente
+
+- Conferidos todos os imports relativos dos módulos JavaScript da árvore atual; não foram encontrados caminhos relativos sem arquivo correspondente.
+- Conferida a lista `REQUIRED_METHODS` do facade de armazenamento contra os métodos presentes nos stores local e PostgreSQL; os métodos obrigatórios foram encontrados nos dois provedores.
+- Corrigida a serialização do espelho JSONL da memória para usar quebras de linha reais, não os caracteres literais `\\n`.
+- A inicialização do PostgreSQL privado foi movida para antes do login no Discord, evitando que eventos pessoais concorrentes sobrescrevam a memória durante a hidratação.
+- O fallback de intents fecha os pools antes de iniciar o processo filho.
+- A validação de IDs de allowlist só ocorre quando o SQL privado está habilitado, permitindo manter placeholders no `.env` enquanto a opção estiver desligada.
+
+Essas verificações são estáticas. Não equivalem a `node --check`, testes de integração ou execução no Termux.
+
+### 19.2. CI de sintaxe
+
+Foi adicionado `.github/workflows/syntax.yml`. Em pushes e pull requests, o workflow:
+- executa `node --check` em todos os arquivos JavaScript;
+- executa `bash -n start.sh`;
+- valida o JSON de `package.json`.
+
+O workflow não inicia o bot, não conecta ao Discord e não testa PostgreSQL. Verificar o resultado da execução no GitHub Actions antes da integração.
+
+### 19.3. Atualizador Termux
+
+`start.sh update` foi adicionado com as seguintes proteções:
+- exige Git e uma cópia que seja clone Git;
+- exige branch `main`;
+- exige remote `origin` correspondente a `LucyLeak/Bot-Lucita`;
+- recusa `.env` versionado;
+- recusa alterações em arquivos versionados;
+- faz cópia do `.env` para `$HOME/.lucitabot-backups/`;
+- executa `git fetch origin main` e somente `git merge --ff-only origin/main`;
+- instala dependências e reinicia o bot após atualização bem-sucedida;
+- em falha de fetch/merge, tenta iniciar a versão anterior; se a instalação de dependências falhar, mantém o bot parado para evitar execução incompleta.
+
+O comando só deve ser usado depois que a branch de desenvolvimento estiver integrada à `main` e a pasta do Termux for um clone Git limpo nessa branch. Ele não converte automaticamente uma pasta criada por download manual em clone Git.
+
+### 19.4. Proteção de dados
+
+- `.gitignore` agora ignora `data/` e `backups/`, além de `.env` e `node_modules/`.
+- `README.md` apresenta a arquitetura e aponta para os logs de cada fase.
+- `PROJECT_STATUS.md` resume as fases, variáveis privadas, validação pendente e condições de merge.
+- Nenhuma credencial real, ID de usuário autorizado ou arquivo `.env` foi adicionado.
+
+### 19.5. Estado de integração
+
+A branch `phase-1/estrutura-modular` contém as fases 1 a 7. A `main` deve ser atualizada somente após:
+1. workflow de sintaxe aprovado;
+2. revisão final do diff;
+3. confirmação de que a proprietária aceita integrar sem teste local no Termux, ou validação manual posterior.
+
+Não declarar o bot pronto para produção apenas com CI de sintaxe.
+
