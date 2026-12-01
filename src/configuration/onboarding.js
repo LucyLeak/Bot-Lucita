@@ -57,7 +57,8 @@ function createOnboarding({ store, mod, log = () => {} }) {
       const perms = ch.permissionsFor(me);
       if (perms && perms.has([PF.ViewChannel, PF.SendMessages, PF.EmbedLinks])) return ch;
     }
-    return null;  }
+    return null;
+  }
 
   async function sendPanelToGuild(client, guildId, userId, channelId = null) {
     const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
@@ -139,7 +140,8 @@ function createOnboarding({ store, mod, log = () => {} }) {
   async function onGuildCreate(client, guild) {
     let current = await store.getGuild(guild.id);
     if (current && current.settings && current.settings.onboarding && current.settings.onboarding.attemptedAt) return;
-    current = current || await store.upsertGuild(guild.id, { owner_id: guild.ownerId });    const settings = { ...(current.settings || {}), onboarding: { attemptedAt: Date.now(), status: 'started' } };
+    current = current || await store.upsertGuild(guild.id, { owner_id: guild.ownerId });
+    const settings = { ...(current.settings || {}), onboarding: { attemptedAt: Date.now(), status: 'started' } };
     await store.upsertGuild(guild.id, { owner_id: guild.ownerId, settings });
 
     const inviter = await findInviter(guild, client);
@@ -203,7 +205,8 @@ function createOnboarding({ store, mod, log = () => {} }) {
       await i.editReply({ content: 'Painel enviado para **' + result.guild.name + '** em #' + result.channel.name + '. [Abrir painel](' + url + ')' });
     } catch (e) {
       await i.editReply({ content: 'Não consegui enviar o painel: ' + String(e.message || e).slice(0, 250) }).catch(() => {});
-    }    return true;
+    }
+    return true;
   }
 
   function attach(client) {
