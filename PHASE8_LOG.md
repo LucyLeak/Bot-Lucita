@@ -21,7 +21,8 @@
 
 ## Validação pendente
 
-- CI de sintaxe do branch.
+- Parsing estático de JavaScript executado nos quatro arquivos alterados: `bot.js`, `src/assistant/assistant.js`, `src/configuration/onboarding.js` e `src/moderation/mod.js`; todos passaram.
+- CI de sintaxe do GitHub Actions ainda precisa ser confirmada.
 - Teste real de Audit Log, DM, seleção de servidor/canal, modais, permissões e persistência no Discord.
 - Teste de conexão PostgreSQL em ambiente de teste.
 - Não declarar pronto para produção antes da validação no Termux/Discord.
