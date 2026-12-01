@@ -508,7 +508,7 @@ Esta seção descreve a organização introduzida na branch `phase-1/estrutura-m
 
 Os imports internos foram atualizados para os novos caminhos. `bot.js`, `package.json` e `start.sh` mantêm o ponto de entrada atual, sem mudança de stack ou dependências.
 
-Os arquivos SQL foram movidos junto de `store-pg.js), pois o módulo os carrega relativamente a `__dirname`. Não mova esses arquivos separadamente sem atualizar o carregamento SQL.
+Os arquivos SQL foram movidos junto de `store-pg.js`, pois o módulo os carrega relativamente a `__dirname`. Não mova esses arquivos separadamente sem atualizar o carregamento SQL.
 
 O utilitário `wire-mod.js` continua na raiz e agora valida/carrega os módulos em `src/`. Se a estrutura for alterada novamente, atualize tanto o bloco que ele injeta quanto a lista de arquivos exigidos.
 
