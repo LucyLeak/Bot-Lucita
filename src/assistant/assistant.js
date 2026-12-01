@@ -2,9 +2,9 @@
 /* Assistente para os outros servidores e membros (você, dona do bot, continua no fluxo pessoal do bot.js, com a sua memória local).
  *
  * Regras:
- *  - Só responde quando o dono do servidor (1) ligou as respostas (/config respostas:true) e (2) configurou a PRÓPRIA IA (/ia configurar).
+ *  - Só responde quando o servidor habilita respostas e configura seu próprio provedor no painel /config → Assistência.
  *    A IA do dono do bot nunca é usada nas conversas dos servidores.
- *  - Com banco próprio conectado (/banco conectar): guarda anotações e histórico de cada membro nesse banco.
+ *  - Com banco próprio conectado pelo painel: guarda anotações e histórico de cada membro nesse banco.
  *    Sem banco: conversa só na memória RAM (some após 30 min parado ou ao reiniciar); nada vai para disco nem para banco.
  *  - Aprendizado limitado: anotações curtas (máx. 25 por membro). Sem estilo de escrita, sem o código do bot, sem a memória do dono.
  *  - Cada membro enxerga só o próprio histórico e as próprias anotações. /privacidade mostra e apaga.
@@ -35,7 +35,7 @@ const DEFS = () => {
       .addSubcommand(s => s.setName('ver').setDescription('Mostra o que está guardado e onde'))
       .addSubcommand(s => s.setName('apagar').setDescription('Apaga suas anotações e conversas com o assistente'))
   ];
-}
+};
 const OWN = new Set(['privacidade']);
 
 function createAssistant({ store, vault = null, log = () => {}, ownerId = '', post = netsafe.safePost, parseHttps = netsafe.parseHttps }) {
