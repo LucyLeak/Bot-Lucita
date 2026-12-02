@@ -30,14 +30,16 @@ Na primeira instalação, o editor nano abrirá o arquivo `.env`. Preencha pelo 
 | --- | --- |
 | `DISCORD_TOKEN` | Token do bot, obtido no Discord Developer Portal, na página **Bot** da aplicação. |
 | `OWNER_ID` | Seu ID numérico de usuário do Discord, com o Modo Desenvolvedor ativado para copiá-lo. |
+| `LUCITA_BASE_URL` | URL base do seu gateway, terminando normalmente em `/v1`. É obrigatória e não há endpoint padrão embutido. |
 | `LUCITA_API_KEY` | Chave do gateway de IA. Se estiver vazia, o bot tenta ler `GATEWAY_KEY` em `~/.ecolucitaaa/gateway/keys.env`. |
 
 As demais opções estão comentadas em `.env.example`. Alguns detalhes importantes:
 
 - `SERVER_MODE=false` mantém os recursos de conversa em servidores desativados. Para ativá-los, altere para `SERVER_MODE=true`.
 - Com `SERVER_MODE=true`, habilite **Message Content Intent** em Discord Developer Portal → sua aplicação → **Bot** → **Privileged Gateway Intents**.
+- `MEMBER_LOG=true` junto de `SERVER_MODE=true` registra entradas e saídas de membros. Habilite também **Server Members Intent**; mantenha desligado se não precisar desses eventos.
 - `ONLINE_WATCH=true` permite acompanhar presença. Para isso, habilite também **Presence Intent** no mesmo local. Se não quiser esse recurso, use `ONLINE_WATCH=false`.
-- `MASTER_KEY` é recomendada para proteger credenciais externas salvas pelo bot. Gere uma chave com:
+- `MASTER_KEY` é obrigatória para configurar IA e bancos PostgreSQL próprios dos servidores, pois as credenciais são criptografadas antes de serem salvas. Sem ela, os formulários ficam desabilitados. Gere uma chave com:
   ```bash
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   ```
@@ -53,6 +55,16 @@ No nano, salve com **Ctrl+O**, pressione **Enter** e saia com **Ctrl+X**. Depois
 3. Em **OAuth2 → URL Generator**, selecione os escopos `bot` e `applications.commands`.
 4. Selecione somente as permissões necessárias para as funções que pretende usar. Para moderação, o bot precisa das permissões correspondentes e de uma posição de cargo acima dos cargos que irá moderar.
 5. Abra o link gerado e adicione o bot ao servidor desejado.
+
+## Configuração em servidores Discord
+
+Quando a Lucita entra em um servidor, tenta identificar quem a adicionou pelo Audit Log e envia uma DM com as instruções. Na DM, a pessoa escolhe o servidor e depois um canal onde tenha acesso e onde a Lucita possa publicar mensagens e embeds. O assistente de configuração aparece nesse canal uma única vez.
+
+O assistente inicial começa com respostas desligadas, limite de 30 respostas por pessoa/hora, nenhuma IA de servidor configurada e sem banco próprio conectado. O servidor pode configurar URL HTTPS, modelo e chave da própria API em **Assistência**. A chave é validada e guardada criptografada. Não existe plano Básico/IA para a assistência. Sem banco próprio, o histórico da assistência fica temporário em RAM; com PostgreSQL próprio, os dados ficam persistidos no banco do servidor.
+
+Ao concluir, o assistente inicial remove seus próprios botões e não é enviado novamente. Para alterações futuras, use apenas **`/config`**. As páginas Assistência e Moderação têm controles para as opções disponíveis; a página Moderação também oferece atalhos para Equipe e configurações gerais. Credenciais e URLs são preenchidas em formulários privados, não em comandos slash. Os comandos técnicos antigos `/ia`, `/banco`, `/sql` e `/setup` não são mais registrados.
+
+Comandos pessoais da proprietária ficam ocultos nas guildas e são usados em DM. Comandos de moderação recebem permissões padrão do Discord para não aparecerem para membros sem as permissões correspondentes.
 
 ## Comandos do bot no Termux
 
@@ -135,6 +147,8 @@ Se a instalação antiga foi feita por ZIP, use a **linha de instalação rápid
 - [Log da Fase 5](PHASE5_LOG.md)
 - [Log da Fase 6](PHASE6_LOG.md)
 - [Log da Fase 7](PHASE7_LOG.md)
+- [Log da Fase 8](PHASE8_LOG.md)
+- [Log da Fase 9](PHASE9_LOG.md)
 
 ## Armazenamento privado opcional
 
@@ -142,4 +156,23 @@ A assistência pessoal continua funcionando em armazenamento local por padrão. 
 
 ## Estado do projeto
 
-As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). A execução no Termux e a validação de runtime precisam ser verificadas no dispositivo que hospeda o bot.
+As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). As fases 8 (configuração unificada e onboarding de uso único) e 9 (personalização local por servidor) estão na branch `phase-9` aguardando revisão e merge. A execução no Termux e a validação de runtime precisam ser verificadas no dispositivo que hospeda o bot.
+
+
+## Configuração e permissões
+
+- `/config` abre o painel persistente para proprietários e administradores do servidor com **Gerenciar servidor**.
+- `/setup` não é um comando slash. O assistente inicial é enviado por DM quando a Lucita entra no servidor e é concluído pelo botão no painel publicado.
+- IA, modelo, URL HTTPS e banco PostgreSQL próprio são administrados na página **Assistência**. A URL e a chave da IA são específicas do servidor e nunca são herdadas do gateway privado da proprietária do bot.
+- A página **Moderação** concentra o controle da IA que sugere motivos e sua cota; isso não é um plano de IA para o bot.
+- A página **Instalação**, visível somente para a proprietária global do bot, substitui o antigo `/sql status` e mostra o estado do PostgreSQL pessoal, banco central, gateway e criptografia sem expor URLs ou segredos.
+- `/ia`, `/banco` e `/sql` deixaram de ser comandos slash. O comando pessoal `/status` continua mostrando um resumo do armazenamento pessoal.
+- Comandos pessoais são ocultos nas guildas por padrão e continuam restritos à proprietária em DM. Comandos de moderação recebem permissões padrão específicas do Discord.
+
+
+### Visibilidade dos comandos de moderação
+
+Os comandos de ação são exibidos conforme a permissão padrão correspondente do Discord: banimento, expulsão, castigo ou gerenciamento de mensagens. Comandos de histórico, notas, avisos e status usam **Moderate Members** como permissão padrão. Um administrador pode conceder acesso adicional a cargos/pessoas manualmente em **Configurações do servidor → Integrações → Lucita → Comandos**. O cadastro em Equipe autoriza a ação no bot, mas não substitui as permissões de visibilidade de comandos definidas pelo Discord.
+
+
+**Pré-requisito de segurança:** a proprietária da instalação precisa configurar `MASTER_KEY` no `.env` do bot para habilitar os formulários que armazenam chaves de IA e URLs PostgreSQL criptografadas. Sem ela, essas opções ficam desabilitadas no painel, em vez de aceitar credenciais sem proteção.

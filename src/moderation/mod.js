@@ -2,13 +2,14 @@
 /* Moderação, status e configuração por servidor (comandos slash).
  * Usa a interface do store (store-local.js agora; store-pg.js depois, com a mesma interface).
  * - Todo comando de moderação vira um "caso" numerado, é gravado no store e postado no canal de logs.
- * - Sem motivo: se o servidor tem plano "ai" e a IA de moderação liberada, o motivo é escrito a partir das
+ * - Sem motivo: se a IA de moderação foi liberada para o servidor, o motivo é escrito a partir das
  *   mensagens registradas da pessoa. A IA só REDIGE o motivo; quem decide e executa é sempre o moderador.
  * - Nenhum comando daqui mexe nos comandos que o bot.js já registra (só cria/atualiza os próprios).
  */
-const { SlashCommandBuilder, EmbedBuilder, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits: PF } = require('discord.js');
 const { createPermissions } = require('./permissions');
 const { clip, fmtLocal, stripReasoning } = require('../shared/lib');
+const { parseHttps } = require('../shared/netsafe');
 
 const EPH = 64;                                   // flag "ephemeral" (só quem usou vê)
 const NOPING = { parse: [] };
@@ -31,34 +32,32 @@ function parseDur(s) {                            // "30m", "2h", "1d" (de 5s a 
 const fmtDur = ms => ms >= UNITS.d ? `${Math.round(ms / UNITS.d)}d` : ms >= UNITS.h ? `${Math.round(ms / UNITS.h)}h` : `${Math.round(ms / UNITS.m)}min`;
 
 // ------------------------------------------------------------------ definição dos comandos
-const cmd = (n, d) => new SlashCommandBuilder().setName(n).setDescription(d).setDMPermission(false);
+const cmd = (n, d, permission = null) => {
+  const builder = new SlashCommandBuilder().setName(n).setDescription(d).setDMPermission(false);
+  if (permission !== null) builder.setDefaultMemberPermissions(permission);
+  return builder;
+};
 const uOpt = (b, req = true) => b.addUserOption(o => o.setName('usuario').setDescription('Pessoa').setRequired(req));
 const mOpt = b => b.addStringOption(o => o.setName('motivo').setDescription('Motivo (vazio = a IA escreve, se estiver ativa)').setMaxLength(400));
 
 const DEFS = () => [
-  mOpt(uOpt(cmd('ban', 'Bane um membro'))).addIntegerOption(o => o.setName('apagar_dias').setDescription('Apagar mensagens dos últimos N dias (0-7)').setMinValue(0).setMaxValue(7)),
-  mOpt(cmd('unban', 'Remove o banimento').addStringOption(o => o.setName('id').setDescription('ID do usuário').setRequired(true))),
-  mOpt(uOpt(cmd('kick', 'Expulsa um membro'))),
-  mOpt(uOpt(cmd('timeout', 'Castigo (silencia por um tempo)')).addStringOption(o => o.setName('duracao').setDescription('Ex.: 10m, 2h, 1d (máx. 28d)').setRequired(true))),
-  mOpt(uOpt(cmd('untimeout', 'Remove o castigo'))),
-  mOpt(uOpt(cmd('warn', 'Dá um aviso (fica no histórico)'))),
-  uOpt(cmd('note', 'Anota algo sobre a pessoa (só a equipe vê)')).addStringOption(o => o.setName('nota').setDescription('Anotação').setRequired(true).setMaxLength(400)),
-  mOpt(cmd('purge', 'Apaga mensagens do canal').addIntegerOption(o => o.setName('quantidade').setDescription('1 a 100').setRequired(true).setMinValue(1).setMaxValue(100)).addUserOption(o => o.setName('usuario').setDescription('Só as dessa pessoa'))),
-  uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)'), false),
-  cmd('caso', 'Detalhes de um caso').addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
-  cmd('botstatus', 'Status do bot e deste servidor'),
-  cmd('setup', 'Passo a passo de configuração e checagem de permissões'),
-  cmd('config', 'Abre o painel interativo de configuração deste servidor'),
-  cmd('banco', 'Banco de dados próprio deste servidor (NeonDB, Supabase...)')
-    .addSubcommand(s => s.setName('conectar').setDescription('Conecta o seu banco Postgres (use um banco vazio)')
-      .addStringOption(o => o.setName('url').setDescription('postgresql://usuario:senha@host/banco').setRequired(true).setMinLength(12).setMaxLength(500)))
-    .addSubcommand(s => s.setName('status').setDescription('Mostra qual banco este servidor usa'))
-    .addSubcommand(s => s.setName('remover').setDescription('Volta para o banco padrão do bot')),
+  mOpt(uOpt(cmd('ban', 'Bane um membro', PF.BanMembers))).addIntegerOption(o => o.setName('apagar_dias').setDescription('Apagar mensagens dos últimos N dias (0-7)').setMinValue(0).setMaxValue(7)),
+  mOpt(cmd('unban', 'Remove o banimento', PF.BanMembers).addStringOption(o => o.setName('id').setDescription('ID do usuário').setRequired(true))),
+  mOpt(uOpt(cmd('kick', 'Expulsa um membro', PF.KickMembers))),
+  mOpt(uOpt(cmd('timeout', 'Castigo (silencia por um tempo)', PF.ModerateMembers)).addStringOption(o => o.setName('duracao').setDescription('Ex.: 10m, 2h, 1d (máx. 28d)').setRequired(true))),
+  mOpt(uOpt(cmd('untimeout', 'Remove o castigo', PF.ModerateMembers))),
+  mOpt(uOpt(cmd('warn', 'Dá um aviso (fica no histórico)', PF.ModerateMembers))),
+  uOpt(cmd('note', 'Anota algo sobre a pessoa (só a equipe vê)', PF.ModerateMembers)).addStringOption(o => o.setName('nota').setDescription('Anotação').setRequired(true).setMaxLength(400)),
+  mOpt(cmd('purge', 'Apaga mensagens do canal', PF.ManageMessages).addIntegerOption(o => o.setName('quantidade').setDescription('1 a 100').setRequired(true).setMinValue(1).setMaxValue(100)).addUserOption(o => o.setName('usuario').setDescription('Só as dessa pessoa'))),
+  uOpt(cmd('casos', 'Histórico de moderação (do servidor ou de uma pessoa)', PF.ModerateMembers), false),
+  cmd('caso', 'Detalhes de um caso', PF.ModerateMembers).addIntegerOption(o => o.setName('numero').setDescription('Número do caso').setRequired(true).setMinValue(1)),
+  cmd('botstatus', 'Status do bot e deste servidor', PF.ModerateMembers),
+  cmd('config', 'Abre o painel de configuração deste servidor').setDefaultMemberPermissions(PF.ManageGuild),
 
 ];
 
 // ------------------------------------------------------------------ módulo
-function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true }) {
+function createMod({ store, ask = null, vault = null, assistant = null, ownerDiagnostics = () => ({}), log = () => {}, ownerIds = [], dataDir = null, aiTimeoutMs = 40000, aiModel = '', register = true, memberLog = false }) {
   const owners = new Set(ownerIds.map(String));
 
   const permissions = createPermissions({ store, ownerIds });
@@ -79,7 +78,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
 
   // ---- motivo: o que o moderador escreveu, ou (se liberado) o que a IA conclui das mensagens registradas
   async function aiReason(c, action, targetId) {
-    if (!ask || c.gr.tier !== 'ai' || !c.gr.mod_ai) return null;
+    if (!ask || !c.gr.mod_ai) return null;
     const msgs = (await store.userMessages(c.guild.id, targetId, { role: 'user', limit: 60, includeDeleted: true })).filter(m => !String(m.channel_id).startsWith('asst:')).slice(-30);   // 'asst:' = cópias das conversas com o assistente
     if (!msgs.length) return { reason: 'Motivo não informado (não há mensagens registradas dessa pessoa)', source: 'moderator', evidence: [] };
     const q = await store.bumpUsage(c.guild.id, c.gr.mod_ai_quota);
@@ -110,8 +109,8 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       .addFields(
         { name: 'Alvo', value: `<@${k.target_id}> (${k.target_id})`, inline: true },
         { name: 'Moderador', value: `<@${k.moderator_id}>`, inline: true },
-        { name: 'Motivo', value: clip(k.reason, 1000) + (k.reason_source === 'ai' ? '\n_✍️ escrito pela IA com base nas mensagens registradas_' : '') })
-      .setTimestamp(k.created_at);
+        { name: 'Motivo', value: clip(k.reason, 1000) + (k.reason_source === 'ai' ? '\n_✍️ escrito pela IA com base nas mensagens registradas_' : '') }
+      ).setTimestamp(k.created_at);
     if (k.expires_at) e.addFields({ name: 'Expira', value: fmtLocal(k.expires_at, 'America/Sao_Paulo', true), inline: true });
     if (k.evidence && k.evidence.length) e.addFields({ name: 'Mensagens analisadas', value: String(k.evidence.length), inline: true });
     return e;
@@ -142,27 +141,65 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     new ButtonBuilder().setCustomId(CONFIG_ID + ':' + id).setLabel(label).setStyle(style);
   const row = (...components) => new ActionRowBuilder().addComponents(...components);
 
+  function canManageIntegrations(i) {
+    return i.user.id === i.guild.ownerId || owners.has(String(i.user.id));
+  }
+
+  // ---- identidade local do bot (nome/apelido, foto e descrição por servidor)
+  const customizationOf = gr => (gr && gr.settings && gr.settings.customization && typeof gr.settings.customization === 'object') ? gr.settings.customization : {};
+  const displayNameOf = (gr, fallback = 'Lucita') => String(customizationOf(gr).nickname || fallback).slice(0, 32);
+
+  async function applyNickname(guild, nickname) {   // aplica (ou remove) o apelido do bot no servidor
+    try {
+      const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      if (!me) return '⚠️ Não consegui me localizar no servidor para aplicar o apelido.';
+      if (!me.permissions.has(PF.ChangeNickname)) return '⚠️ Identidade salva, mas me falta a permissão **Alterar apelido** neste servidor; peça a um administrador.';
+      if (me.nickname === (nickname || null)) return nickname ? '✅ Apelido já aplicado: ' + nickname : '';
+      await me.setNickname(nickname || null, 'Identidade definida em /config → Personalização');
+      return nickname ? '✅ Apelido aplicado: ' + nickname : '✅ Apelido removido; voltou ao nome global.';
+    } catch (e) {
+      return '⚠️ Identidade salva, mas o apelido não foi aplicado: ' + clip(e.message, 120);
+    }
+  }
+
+  async function saveCustomization(guildId, guild, actorId, { nickname, description, avatarUrl }) {
+    const gr = (await store.getGuild(guildId)) || await store.upsertGuild(guildId, { owner_id: guild.ownerId });
+    const settings = { ...(gr.settings || {}), customization: { nickname, description, avatarUrl } };
+    await store.upsertGuild(guildId, { settings });
+    await store.logEvent({
+      guild_id: guildId, kind: 'config.edit', actor_id: actorId,
+      payload: { customization: { nickname, descriptionSet: !!description, avatarSet: !!avatarUrl } }
+    });
+    return applyNickname(guild, nickname || null);
+  }
+
   async function configPanel(guild, gr, page = 'home', actorId = '') {
     const yes = v => v ? 'Ativado' : 'Desativado';
     const back = row(button('page:home', 'Voltar ao início', ButtonStyle.Primary));
+    const settings = gr.settings && typeof gr.settings === 'object' ? gr.settings : {};
+    const hourly = Number(settings.assistant_hourly_limit) || 30;
+    const canOwnerManage = String(actorId) === String(guild.ownerId) || owners.has(String(actorId));
 
-    if (page === 'owner') {
-      if (!owners.has(String(actorId))) fail('Somente a proprietária do bot pode alterar o plano e a IA de moderação.');
-      const embed = new EmbedBuilder().setTitle('Configurações · Proprietária do bot').setColor(0x9b59b6)
-        .setDescription('Estas opções usam recursos privados da proprietária do bot e não podem ser alteradas por administradores do servidor.')
+    if (page === 'installation') {
+      if (!owners.has(String(actorId))) fail('Esta página é exclusiva da proprietária global do bot.');
+      const status = ownerDiagnostics() || {};
+      const yesNo = value => value ? 'Configurado' : 'Não configurado';
+      const embed = new EmbedBuilder().setTitle('Configurações · Instalação')
+        .setColor(0x9b59b6)
+        .setDescription('Diagnóstico da instalação do bot. Endereços, senhas, tokens e chaves nunca são exibidos aqui.')
         .addFields(
-          { name: 'Plano', value: gr.tier || 'basic', inline: true },
-          { name: 'IA de moderação', value: yes(gr.mod_ai), inline: true },
-          { name: 'Cota diária', value: String(gr.mod_ai_quota) + ' chamadas', inline: true }
-        );
-      const quota = new StringSelectMenuBuilder().setCustomId(CONFIG_ID + ':owner-quota').setPlaceholder('Definir cota diária')
-        .addOptions([0, 50, 100, 200, 500, 1000, 5000, 10000].map(n => ({ label: String(n) + ' chamadas/dia', value: String(n), default: Number(gr.mod_ai_quota) === n })));
-      return { embeds: [embed], components: [
-        row(button('owner-toggle:mod_ai', gr.mod_ai ? 'Desativar IA de moderação' : 'Ativar IA de moderação', gr.mod_ai ? ButtonStyle.Danger : ButtonStyle.Success)),
-        row(button('owner-tier:basic', 'Plano básico'), button('owner-tier:ai', 'Plano com IA')),
-        row(quota), back
-      ], allowedMentions: NOPING };
+          { name: 'Banco central dos servidores', value: status.centralPostgres ? 'PostgreSQL central (DATABASE_URL)' : 'Arquivos JSON/JSONL locais', inline: true },
+          { name: 'PostgreSQL privado pessoal', value: !status.privateSqlEnabled ? 'Desativado' : status.privateSqlReady ? 'Conectado e ativo' : 'Configurado, mas não ativo · veja os logs [private-sql]', inline: true },
+          { name: 'Criptografia (MASTER_KEY)', value: yesNo(status.masterKeyConfigured), inline: true },
+          { name: 'Gateway global', value: yesNo(status.gatewayConfigured), inline: true },
+          { name: 'Modelo global', value: String(status.globalModel || 'Não definido').slice(0, 100), inline: true },
+          { name: 'Modo de servidores', value: status.serverMode ? 'Ativado' : 'Desativado', inline: true },
+          { name: 'Registro de entrada/saída', value: status.memberLogEnabled ? 'Ativado' : 'Desativado', inline: true }
+        )
+        .setFooter({ text: 'Diagnóstico sem exposição de credenciais ou URLs privadas.' });
+      return { embeds: [embed], components: [back], allowedMentions: NOPING };
     }
+
     if (page === 'general') {
       const embed = new EmbedBuilder().setTitle('Configurações · Geral').setColor(0x5865f2)
         .setDescription('Preferências que afetam o comportamento do bot neste servidor.')
@@ -179,32 +216,75 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         row(retention), back
       ], allowedMentions: NOPING };
     }
+
     if (page === 'moderation') {
       const me = guild.members.me;
       const missing = me ? me.permissions.missing(NEEDED) : NEEDED;
       const embed = new EmbedBuilder().setTitle('Configurações · Moderação').setColor(missing.length ? 0xe74c3c : 0x2ecc71)
-        .setDescription('A autorização de moderação é detectada pelas permissões nativas do Discord. Não é necessário cadastrar novamente quem já possui essas permissões.')
+        .setDescription('As permissões individuais são reconhecidas automaticamente pelo Discord. A IA de moderação escreve sugestões de motivo com base nas mensagens registradas; a decisão e a ação continuam sendo do moderador. Não existe plano Básico/IA.')
         .addFields(
           { name: 'Permissões do bot', value: missing.length ? 'Faltando: ' + missing.join(', ') : 'Todas as permissões verificadas estão presentes.' },
-          { name: 'Detecção automática', value: 'Banir, expulsar, timeout e gerenciar mensagens são reconhecidos conforme as permissões de cada pessoa.' },
-          { name: 'Hierarquia', value: 'O bot continua respeitando a posição dos cargos e não permite ações contra o proprietário do servidor, o próprio bot ou o autor da ação.' }
+          { name: 'IA para motivos', value: gr.mod_ai ? 'Ativada' : 'Desativada', inline: true },
+          { name: 'Cota diária', value: String(gr.mod_ai_quota) + ' gerações de motivo', inline: true },
+          { name: 'Hierarquia', value: 'O bot respeita a posição dos cargos e não permite ações contra o proprietário do servidor, o próprio bot ou o autor da ação.' }
         );
-      return { embeds: [embed], components: [back], allowedMentions: NOPING };
+      const controls = [];
+      if (owners.has(String(actorId))) {
+        const quota = new StringSelectMenuBuilder().setCustomId(CONFIG_ID + ':moderation-quota').setPlaceholder('Limite diário da IA de moderação')
+          .addOptions([0, 10, 25, 50, 100, 200, 500].map(n => ({ label: n + ' gerações/dia' + (n === 0 ? ' · desligada' : ''), value: String(n), default: Number(gr.mod_ai_quota) === n })));
+        controls.push(row(button('moderation-ai-toggle', gr.mod_ai ? 'Desativar IA de motivos' : 'Ativar IA de motivos', gr.mod_ai ? ButtonStyle.Danger : ButtonStyle.Success)));
+        controls.push(row(quota));
+      } else {
+        controls.push(row(button('moderation-owner-info', 'IA de motivos gerenciada pela proprietária do bot').setDisabled(true)));
+      }
+      controls.push(row(button('page:team', 'Gerenciar equipe'), button('page:general', 'Retenção e registros')));
+      controls.push(back);
+      return { embeds: [embed], components: controls, allowedMentions: NOPING };
     }
 
     if (page === 'assistant') {
-      const provider = await store.getProvider('guild', guild.id);
-      const ownDb = await store.getGuildDb(guild.id);
+      const ai = assistant
+        ? await assistant.getConfig(guild.id)
+        : { configured: false, model: '', host: '', persistent: false, lastError: null };
+      const ownDb = ai.persistent;
+      const canStoreSecrets = !!(vault && vault.enabled);
+      const canDb = store.kind === 'pg' && canStoreSecrets && typeof store.verifyGuildDb === 'function';
+      const dbHint = canDb
+        ? 'Conexão opcional: histórico, fatos e registros do servidor podem ser armazenados no PostgreSQL próprio.'
+        : 'Indisponível até a proprietária do bot configurar DATABASE_URL e MASTER_KEY nesta instalação.';
       const embed = new EmbedBuilder().setTitle('Configurações · Assistência').setColor(0x5865f2)
-        .setDescription('A assistência dos membros usa a IA configurada pelo próprio servidor. Ela nunca utiliza o gateway privado da proprietária do bot.')
+        .setDescription('A assistência usa uma API configurada pelo próprio servidor. Ela nunca utiliza o gateway privado da proprietária do bot. Não há planos Básico/IA: cada servidor define URL, modelo, chave e limite.')
         .addFields(
-          { name: 'Respostas nos canais', value: yes(gr.reply_mode), inline: true },
-          { name: 'Provedor de IA', value: provider ? 'Configurado · ' + provider.model : 'Não configurado', inline: true },
-          { name: 'Memória persistente', value: ownDb ? 'Banco próprio conectado' : 'Sessões temporárias em memória', inline: true }
-        )
-        .addFields({ name: 'Configuração da IA', value: 'Use /ia configurar para cadastrar a URL HTTPS, o modelo e a chave da API deste servidor. A chave fica criptografada.' });
-      return { embeds: [embed], components: [back], allowedMentions: NOPING };
+          { name: 'Assistência nos canais', value: yes(gr.reply_mode), inline: true },
+          { name: 'IA', value: ai.configured ? 'Configurada · ' + ai.model : 'Não configurada', inline: true },
+          { name: 'URL do provedor', value: ai.configured ? ai.host : 'Aguardando URL HTTPS', inline: true },
+          { name: 'Banco da assistência', value: ownDb ? 'PostgreSQL próprio conectado' : 'Temporário em RAM' + '\n' + dbHint, inline: true },
+          { name: 'Limite por pessoa', value: hourly + ' respostas por hora', inline: true },
+          { name: 'Memória', value: ownDb ? 'Histórico e até 25 fatos por pessoa salvos no banco do servidor.' : 'Temporária: expira após 30 minutos sem atividade ou quando o bot reinicia.' },
+          { name: 'Proteção das credenciais', value: canStoreSecrets ? 'MASTER_KEY configurada' : 'MASTER_KEY ausente: configuração de IA e banco indisponível' },
+          { name: 'Último erro da IA', value: ai.lastError ? clip(ai.lastError.message, 900) + ' · ' + Math.max(0, Math.round((Date.now() - ai.lastError.at) / 60000)) + ' min atrás' : 'Nenhum erro registrado nesta sessão.' }
+        );
+      const controls = [];
+      if (canOwnerManage) {
+        controls.push(row(
+          button('assistant-ai-open', ai.configured ? 'Alterar IA' : 'Configurar IA', ButtonStyle.Primary).setDisabled(!canStoreSecrets),
+          button('assistant-ai-remove', 'Remover IA', ButtonStyle.Danger).setDisabled(!ai.configured)
+        ));
+        controls.push(row(
+          button('assistant-db-open', ownDb ? 'Alterar banco PostgreSQL' : 'Conectar banco PostgreSQL', ButtonStyle.Primary).setDisabled(!canDb),
+          button('assistant-db-remove', 'Remover banco próprio', ButtonStyle.Danger).setDisabled(!ownDb)
+        ));
+      } else {
+        controls.push(row(button('assistant-owner-info', 'Somente o proprietário pode alterar IA e banco').setDisabled(true)));
+      }
+      const limit = new StringSelectMenuBuilder().setCustomId(CONFIG_ID + ':assistant-limit')
+        .setPlaceholder('Limite de respostas por pessoa/hora')
+        .addOptions([10, 30, 60, 120].map(n => ({ label: n + ' respostas por hora', value: String(n), default: hourly === n })));
+      controls.push(row(button('toggle:reply_mode', gr.reply_mode ? 'Desativar assistência' : 'Ativar assistência', gr.reply_mode ? ButtonStyle.Danger : ButtonStyle.Success)));
+      controls.push(row(limit), back);
+      return { embeds: [embed], components: controls, allowedMentions: NOPING };
     }
+
     if (page === 'logs') {
       const embed = new EmbedBuilder().setTitle('Configurações · Registros').setColor(0x5865f2)
         .setDescription('Canal atual: ' + (gr.log_channel ? '<#' + gr.log_channel + '>' : 'não definido') + '\nEscolha um canal de texto para receber os registros de moderação.');
@@ -212,6 +292,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         .setPlaceholder('Selecionar canal de registros').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(1).setMaxValues(1);
       return { embeds: [embed], components: [row(select), row(button('clear-log', 'Remover canal de registros', ButtonStyle.Danger)), back], allowedMentions: NOPING };
     }
+
     if (page === 'team') {
       const staff = await store.listStaff(guild.id);
       const lines = staff.slice(0, 12).map(x => {
@@ -237,45 +318,218 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       components.push(back);
       return { embeds: [embed], components, allowedMentions: NOPING };
     }
-    const embed = new EmbedBuilder().setTitle('Lucita · Configuração de ' + guild.name).setColor(0x5865f2)
+
+    if (page === 'customization') {
+      const c = customizationOf(gr);
+      const me = guild.members.me;
+      const nickState = !c.nickname ? 'Padrão global (nenhum apelido personalizado)'
+        : me && me.nickname === c.nickname ? 'Aplicado como apelido do bot'
+        : 'Pendente: o bot precisa da permissão Alterar apelido';
+      const embed = new EmbedBuilder().setTitle('Configurações · Personalização').setColor(0x5865f2)
+        .setDescription('Identidade do bot **neste servidor**. O nome vira o apelido do bot aqui; a foto e a descrição aparecem nos painéis e orientam a assistência. A conta global do bot não é alterada.')
+        .addFields(
+          { name: 'Nome local', value: c.nickname || 'Lucita (padrão)', inline: true },
+          { name: 'Foto local', value: c.avatarUrl ? 'Configurada (exibida neste painel)' : 'Foto global do bot', inline: true },
+          { name: 'Apelido no servidor', value: nickState, inline: true },
+          { name: 'Descrição local', value: c.description ? clip(c.description, 400) : 'Nenhuma descrição definida. A assistência se apresenta de forma neutra.' }
+        );
+      if (c.avatarUrl) embed.setThumbnail(c.avatarUrl);
+      return { embeds: [embed], components: [
+        row(button('customization-open', 'Editar nome, foto e descrição', ButtonStyle.Primary)),
+        row(button('customization-reset', 'Redefinir para o padrão', ButtonStyle.Danger).setDisabled(!c.nickname && !c.description && !c.avatarUrl)),
+        back
+      ], allowedMentions: NOPING };
+    }
+
+    const embed = new EmbedBuilder().setTitle(displayNameOf(gr) + ' · Configuração de ' + guild.name).setColor(0x5865f2)
       .setDescription('Painel administrativo do servidor. Escolha uma área para configurar.')
       .addFields(
         { name: 'Geral', value: 'Respostas: ' + yes(gr.reply_mode) + ' · Registros: ' + yes(gr.log_messages), inline: false },
-        { name: 'Moderação', value: 'Permissões nativas do Discord e hierarquia automática.', inline: false },
+        { name: 'Moderação', value: 'Permissões do Discord, recursos de IA e hierarquia.', inline: false },
         { name: 'Equipe', value: 'Cadastros adicionais de moderadores, se necessários.', inline: false },
-        { name: 'Registros', value: gr.log_channel ? 'Canal: <#' + gr.log_channel + '>' : 'Canal ainda não configurado.', inline: false }
+        { name: 'Registros', value: gr.log_channel ? '<#' + gr.log_channel + '>' : 'Canal ainda não configurado.', inline: false },
+        { name: 'Assistência', value: 'Provedor de IA, persistência e limite por pessoa.', inline: false },
+        { name: 'Personalização', value: 'Nome, foto e descrição do bot neste servidor.', inline: false }
       ).setFooter({ text: 'As alterações são salvas por servidor.' });
-    const homeButtons = [button('page:general', 'Geral'), button('page:moderation', 'Moderação'), button('page:team', 'Equipe'), button('page:logs', 'Registros')];
-    const extraButtons = [button('page:assistant', 'Assistência')];
-    if (owners.has(String(actorId))) extraButtons.push(button('page:owner', 'Proprietária'));
-    return { embeds: [embed], components: [row(...homeButtons), row(...extraButtons)], allowedMentions: NOPING };
+    if (customizationOf(gr).avatarUrl) embed.setAuthor({ name: displayNameOf(gr), iconURL: customizationOf(gr).avatarUrl });
+    const homeComponents = [
+      row(button('page:general', 'Geral'), button('page:moderation', 'Moderação'), button('page:team', 'Equipe')),
+      row(button('page:logs', 'Registros'), button('page:assistant', 'Assistência'), button('page:customization', 'Personalização'))
+    ];
+    if (owners.has(String(actorId))) homeComponents.push(row(button('page:installation', 'Instalação')));
+    return { embeds: [embed], components: homeComponents, allowedMentions: NOPING };
+  }
+
+  async function handleConfigModal(i, type) {
+    if (!canConfigure(i)) {
+      await i.reply({ content: '🔒 Você não tem permissão para alterar estas configurações.', flags: EPH }).catch(() => {});
+      return true;
+    }
+    if ((type === 'assistant-ai' || type === 'assistant-db') && !canManageIntegrations(i)) {
+      await i.reply({ content: '🔒 Somente o proprietário do servidor pode alterar a IA e o banco de dados.', flags: EPH }).catch(() => {});
+      return true;
+    }
+    await i.deferReply({ flags: EPH });
+    try {
+      if (type === 'assistant-ai') {
+        if (!assistant) fail('O módulo de assistência não está disponível.');
+        const result = await assistant.configureProvider(i.guildId, {
+          url: i.fields.getTextInputValue('url'),
+          model: i.fields.getTextInputValue('model'),
+          key: i.fields.getTextInputValue('key'),
+          actorId: i.user.id
+        });
+        await i.editReply('✅ IA validada e configurada: ' + result.model + ' em ' + result.host + '. A chave foi armazenada criptografada.');
+      } else if (type === 'assistant-db') {
+        if (store.kind !== 'pg' || !vault || !vault.enabled || typeof store.verifyGuildDb !== 'function') {
+          fail('O banco próprio exige DATABASE_URL central e MASTER_KEY configurada pela proprietária do bot.');
+        }
+        const url = i.fields.getTextInputValue('url').trim();
+        let info;
+        try { info = await store.verifyGuildDb(url); } catch (e) { fail(clip(e.message, 220)); }
+        await store.setGuildDb(i.guildId, vault.enc(url));
+        await store.logEvent({ guild_id: i.guildId, kind: 'db.connect', actor_id: i.user.id, payload: { host: info.host } });
+        await i.editReply('✅ Banco PostgreSQL conectado e tabelas verificadas em ' + info.host + '. Os dados antigos não são movidos automaticamente.');
+      } else if (type === 'customization') {
+        const nickname = i.fields.getTextInputValue('nickname').replace(/[\r\n<@>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32);
+        const description = i.fields.getTextInputValue('description').replace(/\s+/g, ' ').trim().slice(0, 400);
+        const rawAvatar = i.fields.getTextInputValue('avatar').trim();
+        let avatarUrl = '';
+        if (rawAvatar) {
+          try { avatarUrl = parseHttps(rawAvatar).href; } catch (e) { fail(clip(e.message, 180)); }
+          if (avatarUrl.length > 300) fail('A URL da foto é muito longa.');
+        }
+        if (description && /<\/?(mem|system|assistant|user)>/i.test(description)) fail('A descrição contém marcas internas não permitidas.');
+        const note = await saveCustomization(i.guildId, i.guild, i.user.id, { nickname, description, avatarUrl });
+        const updated = (await store.getGuild(i.guildId)) || {};
+        await i.editReply({ content: '✅ Identidade deste servidor salva.\n' + note, ...(await configPanel(i.guild, updated, 'customization', i.user.id)) });
+      } else {
+        fail('Formulário de configuração desconhecido.');
+      }
+    } catch (e) {
+      const mine = e instanceof UserError;
+      if (!mine) log('[mod] formulário de configuração falhou:', e.message);
+      await i.editReply(mine ? '❌ ' + e.message : '⚠️ Não consegui aplicar essa configuração: ' + clip(e.message, 150)).catch(() => {});
+    }
+    return true;
   }
 
   async function handleConfigComponent(i) {
     if (!i.customId || !i.customId.startsWith(CONFIG_ID + ':')) return false;
     if (!i.inGuild()) { await i.reply({ content: 'Este painel só funciona dentro de um servidor.', flags: EPH }).catch(() => {}); return true; }
+    const parts = i.customId.split(':').slice(2);
+    const action = parts[0], value = parts[1];
+
+    if (action === 'modal' && i.isModalSubmit()) return handleConfigModal(i, value);
+
     try {
       if (!canConfigure(i)) {
         await i.reply({ content: '🔒 Somente o proprietário do servidor ou alguém com permissão de gerenciar o servidor pode alterar estas configurações.', flags: EPH });
         return true;
       }
+
+      if (action === 'assistant-ai-open' || action === 'assistant-db-open') {
+        if (!canManageIntegrations(i)) {
+          await i.reply({ content: '🔒 Somente o proprietário do servidor pode alterar a IA e o banco de dados.', flags: EPH });
+          return true;
+        }
+        if (action === 'assistant-ai-open') {
+          if (!vault || !vault.enabled) {
+            await i.reply({ content: 'A proprietária do bot precisa configurar MASTER_KEY no ambiente da instalação antes de armazenar chaves de IA com segurança.', flags: EPH });
+            return true;
+          }
+          const current = assistant ? await assistant.getConfig(i.guildId) : { configured: false, model: '' };
+          const modal = new ModalBuilder().setCustomId(CONFIG_ID + ':modal:assistant-ai').setTitle('Configurar IA da assistência')
+            .addComponents(
+              new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('url').setLabel('URL HTTPS da API (base)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(300).setPlaceholder('https://api.exemplo.com/v1')),
+              new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('model').setLabel('Nome exato do modelo').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(120).setValue(current.model || '').setPlaceholder('Modelo disponível na sua API')),
+              new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('key').setLabel('Chave da API').setStyle(TextInputStyle.Short).setRequired(!current.configured).setMaxLength(400).setPlaceholder(current.configured ? 'Deixe vazio para manter a chave atual' : 'A chave será criptografada'))
+            );
+          await i.showModal(modal);
+          return true;
+        }
+        if (store.kind !== 'pg' || !vault || !vault.enabled || typeof store.verifyGuildDb !== 'function') {
+          await i.reply({ content: 'Banco próprio indisponível: a proprietária do bot precisa configurar DATABASE_URL e MASTER_KEY.', flags: EPH });
+          return true;
+        }
+        const modal = new ModalBuilder().setCustomId(CONFIG_ID + ':modal:assistant-db').setTitle('Conectar banco PostgreSQL')
+          .addComponents(new ActionRowBuilder().addComponents(
+            new TextInputBuilder().setCustomId('url').setLabel('URL PostgreSQL do servidor').setStyle(TextInputStyle.Short)
+              .setRequired(true).setMaxLength(500).setPlaceholder('postgresql://usuario:senha@host/banco')
+          ));
+        await i.showModal(modal);
+        return true;
+      }
+
+      if (action === 'customization-open') {
+        const g0 = (await store.getGuild(i.guildId)) || {};
+        const c0 = (g0.settings && g0.settings.customization) || {};
+        const modal = new ModalBuilder().setCustomId(CONFIG_ID + ':modal:customization').setTitle('Identidade do bot no servidor')
+          .addComponents(
+            new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('nickname').setLabel('Nome no servidor (apelido)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(32).setValue(String(c0.nickname || '')).setPlaceholder('Vazio = nome global do bot')),
+            new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('description').setLabel('Descrição (usada pela assistência)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(400).setValue(String(c0.description || '')).setPlaceholder('Ex.: assistente técnica do servidor, direta e simpática')),
+            new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('avatar').setLabel('URL https da foto').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(300).setValue(String(c0.avatarUrl || '')).setPlaceholder('https://exemplo.com/imagem.png'))
+          );
+        await i.showModal(modal);
+        return true;
+      }
+
       await i.deferUpdate();
-      const parts = i.customId.split(':').slice(2);
-      const action = parts[0], value = parts[1];
       let page = 'home';
       const gr = (await store.getGuild(i.guildId)) || await store.upsertGuild(i.guildId, { owner_id: i.guild.ownerId });
+      let note = '';
       if (action === 'page') page = value || 'home';
-      else if (action === 'toggle' && ['reply_mode', 'log_messages'].includes(value)) {
+      else if (action === 'customization-reset') {
+        const cur = (await store.getGuild(i.guildId)) || gr;
+        const settings = { ...(cur.settings || {}) };
+        delete settings.customization;
+        await store.upsertGuild(i.guildId, { settings });
+        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: { customization: null } });
+        note = await applyNickname(i.guild, null);
+        page = 'customization';
+      } else if (action === 'toggle' && ['reply_mode', 'log_messages'].includes(value)) {
         const patch = {}; patch[value] = !gr[value];
         await store.upsertGuild(i.guildId, patch);
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'general';
+        page = value === 'reply_mode' ? 'assistant' : 'general';
       } else if (action === 'retention' && i.isStringSelectMenu()) {
         const days = Number(i.values[0]);
         if (!Number.isInteger(days) || days < 1 || days > 3650) fail('Período de retenção inválido.');
         await store.upsertGuild(i.guildId, { retention_days: days });
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: { retention_days: days } });
         page = 'general';
+      } else if (action === 'assistant-limit' && i.isStringSelectMenu()) {
+        const limit = Number(i.values[0]);
+        if (![10, 30, 60, 120].includes(limit)) fail('Limite de assistência inválido.');
+        const settings = { ...(gr.settings || {}), assistant_hourly_limit: limit };
+        await store.upsertGuild(i.guildId, { settings });
+        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: { assistant_hourly_limit: limit } });
+        page = 'assistant';
+      } else if (action === 'moderation-ai-toggle') {
+        if (!owners.has(String(i.user.id))) fail('Somente a proprietária do bot pode liberar a IA de moderação deste servidor.');
+        const patch = { mod_ai: !gr.mod_ai };
+        await store.upsertGuild(i.guildId, patch);
+        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
+        page = 'moderation';
+      } else if (action === 'moderation-quota' && i.isStringSelectMenu()) {
+        if (!owners.has(String(i.user.id))) fail('Somente a proprietária do bot pode alterar a cota da IA de moderação.');
+        const quota = Number(i.values[0]);
+        if (![0, 10, 25, 50, 100, 200, 500].includes(quota)) fail('Cota da IA de moderação inválida.');
+        const patch = { mod_ai_quota: quota };
+        await store.upsertGuild(i.guildId, patch);
+        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
+        page = 'moderation';
+      } else if (action === 'assistant-ai-remove') {
+        if (!canManageIntegrations(i)) fail('Somente o proprietário do servidor pode remover a IA.');
+        const removed = assistant ? await assistant.removeProvider(i.guildId, i.user.id) : false;
+        if (!removed) fail('Este servidor não tinha IA configurada.');
+        page = 'assistant';
+      } else if (action === 'assistant-db-remove') {
+        if (!canManageIntegrations(i)) fail('Somente o proprietário do servidor pode remover o banco.');
+        const removed = store.delGuildDb ? await store.delGuildDb(i.guildId) : false;
+        if (!removed) fail('Este servidor não tinha banco próprio conectado.');
+        await store.logEvent({ guild_id: i.guildId, kind: 'db.disconnect', actor_id: i.user.id });
+        page = 'assistant';
       } else if (action === 'log-channel' && i.isChannelSelectMenu()) {
         const channel = await i.guild.channels.fetch(i.values[0]).catch(() => null);
         if (!channel || !channel.isTextBased()) fail('Escolha um canal de texto válido.');
@@ -286,26 +540,6 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         await store.upsertGuild(i.guildId, { log_channel: null });
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: { log_channel: null } });
         page = 'logs';
-      } else if (action === 'owner-toggle' && value === 'mod_ai') {
-        if (!owners.has(i.user.id)) fail('Somente a proprietária do bot pode alterar a IA de moderação.');
-        const patch = { mod_ai: !gr.mod_ai };
-        await store.upsertGuild(i.guildId, patch);
-        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'owner';
-      } else if (action === 'owner-tier' && ['basic', 'ai'].includes(value)) {
-        if (!owners.has(i.user.id)) fail('Somente a proprietária do bot pode alterar o plano.');
-        const patch = { tier: value };
-        await store.upsertGuild(i.guildId, patch);
-        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'owner';
-      } else if (action === 'owner-quota' && i.isStringSelectMenu()) {
-        if (!owners.has(i.user.id)) fail('Somente a proprietária do bot pode alterar a cota.');
-        const quotaValue = Number(i.values[0]);
-        if (!Number.isInteger(quotaValue) || quotaValue < 0 || quotaValue > 10000) fail('Cota inválida.');
-        const patch = { mod_ai_quota: quotaValue };
-        await store.upsertGuild(i.guildId, patch);
-        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
-        page = 'owner';
       } else if ((action === 'staff-role-add' && i.isRoleSelectMenu()) || (action === 'staff-user-add' && i.isUserSelectMenu())) {
         const type = action === 'staff-role-add' ? 'role' : 'user';
         for (const id of i.values) {
@@ -317,7 +551,10 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         for (const selected of i.values) {
           const split = selected.indexOf(':');
           const type = selected.slice(0, split), id = selected.slice(split + 1);
-          if (!['user', 'role'].includes(type) || !/^\\d{15,25}$/.test(id)) continue;
+          if (!['user', 'role'].includes(type) || !/^\d{15,25}$/.test(id)) {
+            log('[mod] ID inválido ignorado ao remover integrante da equipe');
+            continue;
+          }
           const removed = await store.delStaff(i.guildId, type, id);
           if (removed) await store.logEvent({ guild_id: i.guildId, kind: 'staff.remove', actor_id: i.user.id, target_id: id, payload: { type: type, source: 'config-panel' } });
         }
@@ -327,6 +564,7 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       }
       const updated = (await store.getGuild(i.guildId)) || gr;
       await i.editReply(await configPanel(i.guild, updated, page, i.user.id));
+      if (note) await i.followUp({ content: note, flags: EPH }).catch(() => {});
     } catch (e) {
       const mine = e instanceof UserError;
       if (!mine) log('[mod] painel /config falhou:', e.message);
@@ -418,32 +656,12 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         { name: 'Servidores', value: String(c.i.client.guilds.cache.size), inline: true },
         { name: 'Memória', value: `${Math.round(process.memoryUsage().rss / 1048576)} MB`, inline: true },
         { name: 'Armazenamento', value: store.kind || 'desconhecido', inline: true },
-        { name: 'Plano', value: g.tier === 'ai' ? 'com IA' : 'básico (sem IA)', inline: true },
         { name: 'Respostas nos canais', value: g.reply_mode ? 'ligadas' : 'desligadas', inline: true },
-        { name: 'IA de moderação', value: g.tier === 'ai' && g.mod_ai ? `ligada (${g.mod_ai_quota}/dia)` : 'desligada', inline: true },
+        { name: 'IA para motivos de moderação', value: g.mod_ai ? `ligada (${g.mod_ai_quota}/dia)` : 'desligada', inline: true },
         { name: 'Logs', value: g.log_channel ? `<#${g.log_channel}>` : 'sem canal definido', inline: true });
       return { embeds: [e] };
     } },
-    setup: { min: 'admin', async run(c) { return configPanel(c.guild, c.gr, 'home', c.i.user.id); } },
-    config: { min: 'admin', async run(c) { return configPanel(c.guild, c.gr, 'home', c.i.user.id); } },
-    banco: { min: 'admin', async run(c) {
-      if (c.lv !== 'owner' && c.i.user.id !== c.guild.ownerId) fail('Só o dono do servidor mexe no banco de dados.');
-      const sub = c.o.getSubcommand(), cur = store.getGuildDb ? await store.getGuildDb(c.guild.id) : null;
-      if (sub === 'status') return { content: cur ? `🗄️ Banco próprio conectado (verificado em ${fmtLocal(cur.verified_at, 'America/Sao_Paulo', true)}).` : `🗄️ Usando o banco padrão do bot (${store.kind}).` };
-      if (sub === 'remover') {
-        const ok = store.delGuildDb ? await store.delGuildDb(c.guild.id) : false;
-        if (ok) await store.logEvent({ guild_id: c.guild.id, kind: 'db.disconnect', actor_id: c.i.user.id });
-        return { content: ok ? '✅ Voltou para o banco padrão. Os dados que já estavam no seu banco continuam lá.' : 'Este servidor já usa o banco padrão.' };
-      }
-      if (store.kind !== 'pg') fail('Este bot está em armazenamento local. Para bancos externos, o dono do bot precisa definir DATABASE_URL.');
-      if (!vault || !vault.enabled) fail('O dono do bot ainda não configurou a MASTER_KEY, então não posso guardar a senha do banco com segurança.');
-      const url = c.o.getString('url', true).trim();
-      let info;
-      try { info = await store.verifyGuildDb(url); } catch (e) { fail(clip(e.message, 300)); }
-      await store.setGuildDb(c.guild.id, vault.enc(url));
-      await store.logEvent({ guild_id: c.guild.id, kind: 'db.connect', actor_id: c.i.user.id, payload: { host: info.host } });
-      return { content: `✅ Conectado a **${info.host}** e tabelas criadas.\nDaqui para frente mensagens, casos e fatos deste servidor vão para o seu banco. O que já estava no banco padrão não é movido. A senha fica criptografada e nunca é mostrada. Dica: use um usuário só para o bot.` };
-    } },
+    config: { min: 'admin', async run(c) { return configPanel(c.guild, c.gr, 'home', c.i.user.id, false); } },
 
   };
 
@@ -455,11 +673,17 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
     await i.deferReply({ flags: EPH }).catch(() => {});
     try {
       const gr = (await store.getGuild(i.guildId)) || await store.upsertGuild(i.guildId, { owner_id: i.guild.ownerId });
-      const lv = await levelOf(i);
-      if (['config', 'setup'].includes(i.commandName) && !canConfigure(i)) {
-        await i.editReply({ content: '🔒 Apenas o proprietário do servidor ou alguém com Administrador/Gerenciar servidor pode abrir esta configuração.' });
+      // /config depende apenas das permissões nativas: não consulta a lista de equipe.
+      // Isso evita uma leitura extra do armazenamento em cada abertura do painel.
+      if (i.commandName === 'config') {
+        if (!canConfigure(i)) {
+          await i.editReply({ content: '🔒 Apenas o proprietário do servidor ou alguém com Administrador/Gerenciar servidor pode abrir esta configuração.' });
+          return true;
+        }
+        await i.editReply({ ...(await configPanel(i.guild, gr, 'home', i.user.id)), allowedMentions: NOPING });
         return true;
       }
+      const lv = await levelOf(i);
       if (!lv || RANK[lv] < RANK[h.min]) {
         await i.editReply({ content: `🔒 Só ${h.min === 'admin' ? 'admins' : 'moderadores'} podem usar este comando.` });
       } else if (h.min === 'mod' && !await hasCommandPermission(i, i.commandName, lv)) {
@@ -501,7 +725,15 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
         await deploy(client);
         setTimeout(() => safe('redeploy', () => deploy(client))(), 20000).unref();
       }
-      for (const g of client.guilds.cache.values()) if (!(await store.getGuild(g.id))) await store.upsertGuild(g.id, { owner_id: g.ownerId });
+      for (const g of client.guilds.cache.values()) {
+        const gr = await store.getGuild(g.id);
+        if (!gr) { await store.upsertGuild(g.id, { owner_id: g.ownerId }); continue; }
+        const nick = gr.settings && gr.settings.customization && gr.settings.customization.nickname;
+        if (nick && (!g.members.me || g.members.me.nickname !== nick)) {
+          const state = await applyNickname(g, nick);
+          if (state.startsWith('✅')) log('[mod] apelido personalizado reaplicado em ' + g.id);
+        }
+      }
     });
     if (client.isReady()) ready(); else client.once(Events.ClientReady, ready);
 
@@ -520,8 +752,10 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
       await store.logMessage({ guild_id: m.guildId, channel_id: m.channelId, message_id: m.id, user_id: m.author.id, role: 'user', content: `(editada) ${m.content}` });
     }));
     client.on(Events.MessageDelete, safe('messageDelete', m => m.guildId && store.markMessage(m.guildId, m.id, { deleted: true })));   // o texto continua guardado como evidência
-    client.on(Events.GuildMemberAdd, safe('memberAdd', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.join', actor_id: m.id, payload: { created: m.user.createdTimestamp } })));
-    client.on(Events.GuildMemberRemove, safe('memberRemove', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.leave', actor_id: m.id })));
+    if (memberLog) {
+      client.on(Events.GuildMemberAdd, safe('memberAdd', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.join', actor_id: m.id, payload: { created: m.user.createdTimestamp } })));
+      client.on(Events.GuildMemberRemove, safe('memberRemove', m => store.logEvent({ guild_id: m.guild.id, kind: 'member.leave', actor_id: m.id })));
+    }
 
     const purge = safe('retenção', async () => {
       for (const g of await store.listGuilds()) await store.purgeOld(g.id, g.retention_days).catch(e => log(`[mod] retenção ${g.id}:`, e.message));
@@ -539,9 +773,9 @@ function createMod({ store, ask = null, vault = null, log = () => {}, ownerIds =
   }
   const owns = name => Object.prototype.hasOwnProperty.call(H, name);
 
-  async function configPayload(guild, actorId = '') {
+  async function configPayload(guild, actorId = '', page = 'home') {
     const gr = (await store.getGuild(guild.id)) || await store.upsertGuild(guild.id, { owner_id: guild.ownerId });
-    return configPanel(guild, gr, 'home', actorId);
+    return configPanel(guild, gr, page, actorId);
   }
 
   return { attach, handle, deploy, definitions: DEFS, commandsJSON, owns, configPayload };

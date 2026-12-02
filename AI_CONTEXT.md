@@ -144,7 +144,7 @@ A rota de pesquisa usa o nome de modelo derivado `{LUCITA_MODEL}:research` no co
 
 - `DISCORD_TOKEN`: token do bot, obrigatório.
 - `OWNER_ID`: ID numérico da dona, obrigatório.
-- `LUCITA_BASE_URL`: base do gateway; padrão observado: `https://lucitaaproxy.tailcafd42.ts.net/v1`.
+- `LUCITA_BASE_URL`: URL base obrigatória do gateway, sem endpoint padrão embutido no código. Deve ser configurada no `.env`.
 - `LUCITA_API_KEY`: chave do gateway; aceita fallback em `keys.env`.
 - `LUCITA_MODEL`: modelo; padrão `LUCITA_NEXUS`.
 - `SYSTEM_PROMPT`: prompt base da assistente; tem um padrão em português brasileiro.
@@ -824,3 +824,115 @@ Foi adicionado `.env.example` com placeholders para variáveis obrigatórias, ga
 - Execução aprovada: run `46602237103`, commit `8adcd07bfe30c49452a4d3d15498910f94ec217b6ec7ea9e127c7099d45bcead`.
 - Etapas aprovadas: download do source archive, `node --check` em todos os JavaScript, `bash -n start.sh` e validação JSON de `package.json`.
 - Isso confirma sintaxe estática no runner Ubuntu/Node 20, não comportamento em Discord ou Termux.
+
+
+## 21. Correções de integridade e intents (2026-12-01)
+
+- A URL do gateway não possui mais fallback privado embutido em `bot.js`; `LUCITA_BASE_URL` é obrigatória e validada como URL HTTP(S). O endereço deve existir somente no `.env` local.
+- A reconciliação da memória privada compara snapshots completos: estado, mensagens (incluindo texto, edição e exclusão), fatos e lembretes. Se as cópias local e PostgreSQL divergirem e ambas contiverem dados, o bot não sobrescreve nenhuma delas; salva as duas em `DATA_DIR/backups/private-sql-conflicts/` e mantém a sessão em modo local até a divergência ser resolvida.
+- Se apenas uma das cópias tiver dados, ela é preservada e sincronizada. Snapshots idênticos podem ser hidratados normalmente.
+- Após falha de gravação PostgreSQL, a recuperação envia o snapshot local atual e não executa em seguida uma operação antiga da fila, evitando reverter alterações recentes. O flush também é tentado em encerramento por SIGINT/SIGTERM/SIGHUP, reinício e exceção fatal.
+- Backups locais incluem agora `profile.json` e os arquivos JSON/JSONL do armazenamento multi-servidor local (`hub.json`, `hub-messages.jsonl`, `hub-events.jsonl`). Isso não substitui backup independente de bancos PostgreSQL.
+- A remoção de integrantes da equipe valida IDs Discord com a expressão regular correta e registra IDs inválidos ignorados.
+- A busca de autoconhecimento reconhece nomes-base de arquivos dentro de `src/` e compara `self.js` pelo nome-base.
+- `MEMBER_LOG=false` por padrão. Para registrar entrada/saída de membros, use `SERVER_MODE=true`, `MEMBER_LOG=true` e habilite **Server Members Intent** no Developer Portal. O listener já existente só é conectado quando essa opção está ativa.
+- `SERVER_MODE=false` continua desativando mensagens e eventos de servidor; isso é intencional, não uma falha do assistente pessoal.
+
+Essas mudanças foram revisadas estaticamente no repositório. A validação de inicialização, Discord real e PostgreSQL ainda precisa ser feita no Termux, com backup prévio de `data/` e do banco.
+
+
+## 22. Configuração unificada e onboarding de uso único
+
+Esta seção descreve o comportamento atual e substitui referências antigas a `/setup`, `/ia`, `/banco`, `/sql` e comandos de configuração antigos nas seções históricas acima.
+
+### 22.1. Entrada de servidor
+
+- No evento `GuildCreate`, `src/configuration/onboarding.js` tenta identificar quem adicionou o bot por meio do Audit Log.
+- A pessoa recebe uma DM explicando os padrões e escolhe primeiro um servidor administrável e depois um canal de texto em que tenha acesso e no qual o bot possa visualizar, enviar mensagens e incorporar links. Para evitar várias consultas REST lentas, o menu usa o servidor recém-adicionado e outras associações já presentes no cache do cliente.
+- O bot publica um assistente de configuração no canal selecionado. A publicação traz atalhos para Geral, Assistência, Moderação e Registros, além do botão **Concluir configuração**.
+- Ao concluir, `settings.onboarding.completedAt` é persistido e os componentes da mensagem inicial são removidos. O assistente não é enviado de novo. Alterações futuras são feitas em `/config`.
+- Se o Audit Log ou a DM não estiverem disponíveis, o bot publica uma orientação no canal padrão, quando possível. Nesse caso, um administrador abre `/config` manualmente.
+
+### 22.2. Painel permanente
+
+- `/config` é o único comando de configuração administrativa de servidores. Não existe mais comando slash `/setup`.
+- O painel consulta diretamente as permissões nativas de configuração e não faz a consulta adicional à lista de equipe para autorizar a abertura, reduzindo uma leitura do armazenamento.
+- **Assistência** configura, altera e remove o provedor de IA e o banco PostgreSQL próprio; alterna respostas e define o limite por membro/hora.
+- O provedor de IA exige URL HTTPS, nome exato do modelo e chave. A API é testada antes de salvar; a chave é criptografada. Uma chave vazia mantém a chave já guardada quando se altera URL/modelo.
+- O banco próprio exige PostgreSQL disponível no serviço central e `MASTER_KEY`. A URL é validada e criptografada. A troca de banco não migra dados antigos automaticamente.
+- **Moderação** controla a IA opcional de sugestão de motivos e a cota diária. Para administradores do servidor também oferece atalhos para Equipe e configurações gerais. Esse recurso é distinto da assistência de conversação e não depende de plano Básico/IA.
+- Não há planos Básico/IA aplicados à assistência. A configuração por servidor é baseada no provedor, banco e limite selecionados.
+
+### 22.3. Comandos e visibilidade
+
+- Removidos do registro de comandos slash: `/setup`, `/ia configurar|status|remover`, `/banco conectar|status|remover` e `/sql status`.
+- Comandos pessoais da proprietária recebem `default_member_permissions=0`: ficam ocultos para membros comuns em servidores e continuam disponíveis em DM, sujeitos à verificação de `OWNER_ID`.
+- Comandos de moderação recebem permissões padrão alinhadas à ação: Ban Members, Kick Members, Moderate Members ou Manage Messages. Histórico, notas, avisos e status usam Moderate Members como permissão padrão única; permissões múltiplas combinadas seriam avaliadas como requisito conjunto pelo Discord.
+- `/privacidade` continua disponível aos membros para consultar/apagar seus próprios dados.
+- O comando pessoal `/status` apresenta se a memória privada está usando PostgreSQL ou arquivos locais; não existe mais um comando público separado para esse estado.
+
+### 22.4. Limites e validação
+
+- O limite padrão da assistência é 30 respostas por pessoa a cada hora. O painel permite 10, 30, 60 ou 120; o runtime limita qualquer configuração a 120.
+- Sem banco próprio do servidor, histórico e fatos da assistência ficam em RAM e expiram após 30 minutos de inatividade ou no reinício. Com banco próprio, histórico e até 25 fatos por membro são persistidos.
+- Os controles de IA e banco são autorizados ao proprietário do servidor (ou à proprietária global do bot); outros administradores podem ajustar opções gerais e o limite.
+- A validação desta alteração inclui análise sintática dos arquivos JS e revisão do diff. Continua pendente testar a entrega da DM, menus, modais, permissões de comandos e persistência com Discord/PostgreSQL reais no ambiente Termux.
+
+
+### Nota de permissões padrão dos comandos
+
+Os comandos de histórico, notas, avisos e status usam `Moderate Members` como permissão padrão do Discord. O uso de uma combinação OR de várias permissões em `default_member_permissions` não implementa um requisito "qualquer uma"; essa propriedade é um bitfield único. Administradores podem conceder exceções para cargos/pessoas em **Configurações do servidor → Integrações → Lucita → Comandos**. Os cadastros manuais da página Equipe continuam sendo verificados pelo bot, mas a visibilidade do slash command também precisa ser permitida pelo Discord.
+
+
+### 22.5. Diagnóstico da instalação
+
+- A página **Instalação** aparece na raiz de `/config` apenas para o ID da proprietária global do bot.
+- Ela mostra se o armazenamento central usa PostgreSQL ou arquivos locais, o estado do PostgreSQL privado pessoal, se `MASTER_KEY` e gateway global estão configurados, o modelo global e os recursos de servidor.
+- Nenhuma URL, senha, token, chave de API ou string de conexão é exibida. Esta página substitui a necessidade de `/sql status` para diagnóstico da memória privada.
+
+
+### Pré-requisito de armazenamento de credenciais
+
+Os formulários de IA e banco próprio exigem `MASTER_KEY` configurada no ambiente do bot. Quando ausente, os controles de configuração ficam desabilitados e as tentativas diretas também são rejeitadas. Nenhuma chave de API ou URL PostgreSQL é armazenada sem criptografia.
+
+
+### Requisito de chave mestra
+
+`MASTER_KEY` não é opcional para os formulários de configuração de IA e PostgreSQL por servidor. O bot recusa salvar credenciais sem criptografia; a página Assistência desabilita os controles e explica o requisito. A chave é definida pela proprietária da instalação no `.env`, nunca pelo administrador do servidor.
+
+
+## 23. Personalização local do bot por servidor — Fase 9 (2026-12-02)
+
+Esta seção descreve a página **Personalização** e como a identidade local é aplicada. Ela se soma às seções 21 e 22, sem alterá-las.
+
+### 23.1. O que é salvo
+
+- Campo: `guilds.settings.customization` = `{ nickname, description, avatarUrl }`, nos dois provedores de armazenamento (JSON local e PostgreSQL), sem mudança de schema.
+- `nickname`: até 32 caracteres, sem quebras de linha nem menções; vazio significa usar o nome global.
+- `description`: até 400 caracteres; proibidas marcas internas (`<mem>`, `<system>`, `<assistant>`, `<user>`) no envio e no uso.
+- `avatarUrl`: URL https pública validada por `netsafe.parseHttps` (rejeita IP interno, localhost, `.ts.net`, credenciais embutidas e http).
+
+### 23.2. Onde aparece
+
+- `/config` raiz: título usa o nome local; o embed recebe autor com a foto local quando houver.
+- Página Personalização: mostra nome, foto (thumbnail), estado do apelido e descrição; botões para editar (modal com três campos pré-preenchidos) e redefinir.
+- Assistente dos servidores: o prompt de sistema apresenta o assistente pelo nome local e inclui a descrição como identidade definida pela administração, sanitizada no uso.
+- Onboarding: a DM de entrada e o assistente inicial mencionam a página; o atalho `customization` é aceito no wizard.
+
+### 23.3. Apelido real
+
+- O nome é aplicado como apelido do bot no servidor (`guild.members.me.setNickname`), exigindo a permissão **Alterar apelido**.
+- Sem a permissão, a identidade é salva e a página/`followUp` informam o pendenciamento; nada falha silenciosamente.
+- No evento de pronto, apelidos personalizados que não correspondem ao estado atual são reaplicados (cobertura para readição do bot).
+- O reset remove a personalização e o apelido. A conta global do bot nunca é alterada.
+
+### 23.4. Autorização e eventos
+
+- Pode personalizar quem passa por `canConfigure()`: proprietário do servidor, Administrador/Gerenciar servidor ou proprietária global do bot. O gate de proprietário exclusivo continua restrito a IA e banco.
+- Alterações registram `config.edit` com payload `{ customization: { nickname, descriptionSet, avatarSet } }`.
+
+### 23.5. Verificação e limites
+
+- Verificações locais: `node --check` em todos os JavaScript, `bash -n start.sh` e smoke test com `discord.js` real e mocks (`scripts-smoke/smoke-config-panel.js`; requer `npm install` antes). O smoke test cobre registro de comandos, permissões padrão, renderização do painel e identidade aplicada.
+- Pendente: modais reais, aplicação do apelido com/sem permissão, prompt da assistência com persona em conversa real e persistência em PostgreSQL.
+- A descrição é instrução de persona da administração do servidor: qualquer novo uso deve mantê-la sanitizada e limitada.
