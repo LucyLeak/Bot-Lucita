@@ -679,7 +679,7 @@ A verificação de posição de cargos agora se aplica também a administradores
 - Não foram alterados nomes de comandos públicos de moderação.
 - Não foi alterada a hierarquia de níveis armazenados.
 - Cadastros manuais antigos continuam válidos.
-- Nenhuma dependência, variável de ambiente ou schema foi alterada.
+- Nenhuma dependência, variável de ambiente ou schema foi alterado.
 - Não foi possível testar no Discord/Termux; validar todos os casos de permissões antes do deploy.
 
 ---
