@@ -9,6 +9,7 @@
 const { SlashCommandBuilder, EmbedBuilder, Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits: PF } = require('discord.js');
 const { createPermissions } = require('./permissions');
 const { clip, fmtLocal, stripReasoning } = require('../shared/lib');
+const { parseHttps } = require('../shared/netsafe');
 
 const EPH = 64;                                   // flag "ephemeral" (só quem usou vê)
 const NOPING = { parse: [] };
@@ -108,8 +109,8 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
       .addFields(
         { name: 'Alvo', value: `<@${k.target_id}> (${k.target_id})`, inline: true },
         { name: 'Moderador', value: `<@${k.moderator_id}>`, inline: true },
-        { name: 'Motivo', value: clip(k.reason, 1000) + (k.reason_source === 'ai' ? '\n_✍️ escrito pela IA com base nas mensagens registradas_' : '') })
-      .setTimestamp(k.created_at);
+        { name: 'Motivo', value: clip(k.reason, 1000) + (k.reason_source === 'ai' ? '\n_✍️ escrito pela IA com base nas mensagens registradas_' : '') }
+      ).setTimestamp(k.created_at);
     if (k.expires_at) e.addFields({ name: 'Expira', value: fmtLocal(k.expires_at, 'America/Sao_Paulo', true), inline: true });
     if (k.evidence && k.evidence.length) e.addFields({ name: 'Mensagens analisadas', value: String(k.evidence.length), inline: true });
     return e;
@@ -142,6 +143,34 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
 
   function canManageIntegrations(i) {
     return i.user.id === i.guild.ownerId || owners.has(String(i.user.id));
+  }
+
+  // ---- identidade local do bot (nome/apelido, foto e descrição por servidor)
+  const customizationOf = gr => (gr && gr.settings && gr.settings.customization && typeof gr.settings.customization === 'object') ? gr.settings.customization : {};
+  const displayNameOf = (gr, fallback = 'Lucita') => String(customizationOf(gr).nickname || fallback).slice(0, 32);
+
+  async function applyNickname(guild, nickname) {   // aplica (ou remove) o apelido do bot no servidor
+    try {
+      const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      if (!me) return '⚠️ Não consegui me localizar no servidor para aplicar o apelido.';
+      if (!me.permissions.has(PF.ChangeNickname)) return '⚠️ Identidade salva, mas me falta a permissão **Alterar apelido** neste servidor; peça a um administrador.';
+      if (me.nickname === (nickname || null)) return nickname ? '✅ Apelido já aplicado: ' + nickname : '';
+      await me.setNickname(nickname || null, 'Identidade definida em /config → Personalização');
+      return nickname ? '✅ Apelido aplicado: ' + nickname : '✅ Apelido removido; voltou ao nome global.';
+    } catch (e) {
+      return '⚠️ Identidade salva, mas o apelido não foi aplicado: ' + clip(e.message, 120);
+    }
+  }
+
+  async function saveCustomization(guildId, guild, actorId, { nickname, description, avatarUrl }) {
+    const gr = (await store.getGuild(guildId)) || await store.upsertGuild(guildId, { owner_id: guild.ownerId });
+    const settings = { ...(gr.settings || {}), customization: { nickname, description, avatarUrl } };
+    await store.upsertGuild(guildId, { settings });
+    await store.logEvent({
+      guild_id: guildId, kind: 'config.edit', actor_id: actorId,
+      payload: { customization: { nickname, descriptionSet: !!description, avatarSet: !!avatarUrl } }
+    });
+    return applyNickname(guild, nickname || null);
   }
 
   async function configPanel(guild, gr, page = 'home', actorId = '') {
@@ -290,18 +319,42 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
       return { embeds: [embed], components, allowedMentions: NOPING };
     }
 
-    const embed = new EmbedBuilder().setTitle('Lucita · Configuração de ' + guild.name).setColor(0x5865f2)
+    if (page === 'customization') {
+      const c = customizationOf(gr);
+      const me = guild.members.me;
+      const nickState = !c.nickname ? 'Padrão global (nenhum apelido personalizado)'
+        : me && me.nickname === c.nickname ? 'Aplicado como apelido do bot'
+        : 'Pendente: o bot precisa da permissão Alterar apelido';
+      const embed = new EmbedBuilder().setTitle('Configurações · Personalização').setColor(0x5865f2)
+        .setDescription('Identidade do bot **neste servidor**. O nome vira o apelido do bot aqui; a foto e a descrição aparecem nos painéis e orientam a assistência. A conta global do bot não é alterada.')
+        .addFields(
+          { name: 'Nome local', value: c.nickname || 'Lucita (padrão)', inline: true },
+          { name: 'Foto local', value: c.avatarUrl ? 'Configurada (exibida neste painel)' : 'Foto global do bot', inline: true },
+          { name: 'Apelido no servidor', value: nickState, inline: true },
+          { name: 'Descrição local', value: c.description ? clip(c.description, 400) : 'Nenhuma descrição definida. A assistência se apresenta de forma neutra.' }
+        );
+      if (c.avatarUrl) embed.setThumbnail(c.avatarUrl);
+      return { embeds: [embed], components: [
+        row(button('customization-open', 'Editar nome, foto e descrição', ButtonStyle.Primary)),
+        row(button('customization-reset', 'Redefinir para o padrão', ButtonStyle.Danger).setDisabled(!c.nickname && !c.description && !c.avatarUrl)),
+        back
+      ], allowedMentions: NOPING };
+    }
+
+    const embed = new EmbedBuilder().setTitle(displayNameOf(gr) + ' · Configuração de ' + guild.name).setColor(0x5865f2)
       .setDescription('Painel administrativo do servidor. Escolha uma área para configurar.')
       .addFields(
         { name: 'Geral', value: 'Respostas: ' + yes(gr.reply_mode) + ' · Registros: ' + yes(gr.log_messages), inline: false },
         { name: 'Moderação', value: 'Permissões do Discord, recursos de IA e hierarquia.', inline: false },
         { name: 'Equipe', value: 'Cadastros adicionais de moderadores, se necessários.', inline: false },
         { name: 'Registros', value: gr.log_channel ? '<#' + gr.log_channel + '>' : 'Canal ainda não configurado.', inline: false },
-        { name: 'Assistência', value: 'Provedor de IA, persistência e limite por pessoa.', inline: false }
+        { name: 'Assistência', value: 'Provedor de IA, persistência e limite por pessoa.', inline: false },
+        { name: 'Personalização', value: 'Nome, foto e descrição do bot neste servidor.', inline: false }
       ).setFooter({ text: 'As alterações são salvas por servidor.' });
+    if (customizationOf(gr).avatarUrl) embed.setAuthor({ name: displayNameOf(gr), iconURL: customizationOf(gr).avatarUrl });
     const homeComponents = [
       row(button('page:general', 'Geral'), button('page:moderation', 'Moderação'), button('page:team', 'Equipe')),
-      row(button('page:logs', 'Registros'), button('page:assistant', 'Assistência'))
+      row(button('page:logs', 'Registros'), button('page:assistant', 'Assistência'), button('page:customization', 'Personalização'))
     ];
     if (owners.has(String(actorId))) homeComponents.push(row(button('page:installation', 'Instalação')));
     return { embeds: [embed], components: homeComponents, allowedMentions: NOPING };
@@ -312,7 +365,7 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
       await i.reply({ content: '🔒 Você não tem permissão para alterar estas configurações.', flags: EPH }).catch(() => {});
       return true;
     }
-    if (!canManageIntegrations(i)) {
+    if ((type === 'assistant-ai' || type === 'assistant-db') && !canManageIntegrations(i)) {
       await i.reply({ content: '🔒 Somente o proprietário do servidor pode alterar a IA e o banco de dados.', flags: EPH }).catch(() => {});
       return true;
     }
@@ -337,6 +390,19 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
         await store.setGuildDb(i.guildId, vault.enc(url));
         await store.logEvent({ guild_id: i.guildId, kind: 'db.connect', actor_id: i.user.id, payload: { host: info.host } });
         await i.editReply('✅ Banco PostgreSQL conectado e tabelas verificadas em ' + info.host + '. Os dados antigos não são movidos automaticamente.');
+      } else if (type === 'customization') {
+        const nickname = i.fields.getTextInputValue('nickname').replace(/[\r\n<@>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32);
+        const description = i.fields.getTextInputValue('description').replace(/\s+/g, ' ').trim().slice(0, 400);
+        const rawAvatar = i.fields.getTextInputValue('avatar').trim();
+        let avatarUrl = '';
+        if (rawAvatar) {
+          try { avatarUrl = parseHttps(rawAvatar).href; } catch (e) { fail(clip(e.message, 180)); }
+          if (avatarUrl.length > 300) fail('A URL da foto é muito longa.');
+        }
+        if (description && /<\/?(mem|system|assistant|user)>/i.test(description)) fail('A descrição contém marcas internas não permitidas.');
+        const note = await saveCustomization(i.guildId, i.guild, i.user.id, { nickname, description, avatarUrl });
+        const updated = (await store.getGuild(i.guildId)) || {};
+        await i.editReply({ content: '✅ Identidade deste servidor salva.\n' + note, ...(await configPanel(i.guild, updated, 'customization', i.user.id)) });
       } else {
         fail('Formulário de configuração desconhecido.');
       }
@@ -395,11 +461,33 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
         return true;
       }
 
+      if (action === 'customization-open') {
+        const g0 = (await store.getGuild(i.guildId)) || {};
+        const c0 = (g0.settings && g0.settings.customization) || {};
+        const modal = new ModalBuilder().setCustomId(CONFIG_ID + ':modal:customization').setTitle('Identidade do bot no servidor')
+          .addComponents(
+            new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('nickname').setLabel('Nome no servidor (apelido)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(32).setValue(String(c0.nickname || '')).setPlaceholder('Vazio = nome global do bot')),
+            new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('description').setLabel('Descrição (usada pela assistência)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(400).setValue(String(c0.description || '')).setPlaceholder('Ex.: assistente técnica do servidor, direta e simpática')),
+            new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('avatar').setLabel('URL https da foto').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(300).setValue(String(c0.avatarUrl || '')).setPlaceholder('https://exemplo.com/imagem.png'))
+          );
+        await i.showModal(modal);
+        return true;
+      }
+
       await i.deferUpdate();
       let page = 'home';
       const gr = (await store.getGuild(i.guildId)) || await store.upsertGuild(i.guildId, { owner_id: i.guild.ownerId });
+      let note = '';
       if (action === 'page') page = value || 'home';
-      else if (action === 'toggle' && ['reply_mode', 'log_messages'].includes(value)) {
+      else if (action === 'customization-reset') {
+        const cur = (await store.getGuild(i.guildId)) || gr;
+        const settings = { ...(cur.settings || {}) };
+        delete settings.customization;
+        await store.upsertGuild(i.guildId, { settings });
+        await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: { customization: null } });
+        note = await applyNickname(i.guild, null);
+        page = 'customization';
+      } else if (action === 'toggle' && ['reply_mode', 'log_messages'].includes(value)) {
         const patch = {}; patch[value] = !gr[value];
         await store.upsertGuild(i.guildId, patch);
         await store.logEvent({ guild_id: i.guildId, kind: 'config.edit', actor_id: i.user.id, payload: patch });
@@ -476,6 +564,7 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
       }
       const updated = (await store.getGuild(i.guildId)) || gr;
       await i.editReply(await configPanel(i.guild, updated, page, i.user.id));
+      if (note) await i.followUp({ content: note, flags: EPH }).catch(() => {});
     } catch (e) {
       const mine = e instanceof UserError;
       if (!mine) log('[mod] painel /config falhou:', e.message);
@@ -636,7 +725,15 @@ function createMod({ store, ask = null, vault = null, assistant = null, ownerDia
         await deploy(client);
         setTimeout(() => safe('redeploy', () => deploy(client))(), 20000).unref();
       }
-      for (const g of client.guilds.cache.values()) if (!(await store.getGuild(g.id))) await store.upsertGuild(g.id, { owner_id: g.ownerId });
+      for (const g of client.guilds.cache.values()) {
+        const gr = await store.getGuild(g.id);
+        if (!gr) { await store.upsertGuild(g.id, { owner_id: g.ownerId }); continue; }
+        const nick = gr.settings && gr.settings.customization && gr.settings.customization.nickname;
+        if (nick && (!g.members.me || g.members.me.nickname !== nick)) {
+          const state = await applyNickname(g, nick);
+          if (state.startsWith('✅')) log('[mod] apelido personalizado reaplicado em ' + g.id);
+        }
+      }
     });
     if (client.isReady()) ready(); else client.once(Events.ClientReady, ready);
 
