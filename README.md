@@ -147,6 +147,8 @@ Se a instalação antiga foi feita por ZIP, use a **linha de instalação rápid
 - [Log da Fase 5](PHASE5_LOG.md)
 - [Log da Fase 6](PHASE6_LOG.md)
 - [Log da Fase 7](PHASE7_LOG.md)
+- [Log da Fase 8](PHASE8_LOG.md)
+- [Log da Fase 9](PHASE9_LOG.md)
 
 ## Armazenamento privado opcional
 
@@ -154,7 +156,7 @@ A assistência pessoal continua funcionando em armazenamento local por padrão. 
 
 ## Estado do projeto
 
-As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). A execução no Termux e a validação de runtime precisam ser verificadas no dispositivo que hospeda o bot.
+As fases 1 a 7 foram integradas à `main` pelo [PR #1](https://github.com/LucyLeak/Bot-Lucita/pull/1). As fases 8 (configuração unificada e onboarding de uso único) e 9 (personalização local por servidor) estão na branch `phase-9` aguardando revisão e merge. A execução no Termux e a validação de runtime precisam ser verificadas no dispositivo que hospeda o bot.
 
 
 ## Configuração e permissões
