@@ -106,7 +106,8 @@ function createOnboarding({ store, mod, log = () => {} }) {
         { name: 'Geral', value: 'Ative ou desative respostas e registros.', inline: true },
         { name: 'Assistência', value: 'Configure IA, banco e limite de uso.', inline: true },
         { name: 'Moderação', value: 'Confira permissões e recursos de moderação.', inline: true },
-        { name: 'Registros', value: 'Escolha o canal de logs.', inline: true }
+        { name: 'Registros', value: 'Escolha o canal de logs.', inline: true },
+        { name: 'Personalização', value: 'Nome, foto e descrição do bot neste servidor.', inline: true }
       )
       .setFooter({ text: 'Depois de concluir, use /config para fazer alterações futuras.' });
     const make = (id, label) => new ButtonBuilder().setCustomId(PREFIX + ':open:' + id).setLabel(label).setStyle(ButtonStyle.Secondary);
@@ -114,7 +115,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
       embeds: [embed],
       components: [
         new ActionRowBuilder().addComponents(make('general', 'Geral'), make('assistant', 'Assistência')),
-        new ActionRowBuilder().addComponents(make('moderation', 'Moderação'), make('logs', 'Registros')),
+        new ActionRowBuilder().addComponents(make('moderation', 'Moderação'), make('logs', 'Registros'), make('customization', 'Personalização')),
         new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId(PREFIX + ':complete').setLabel('Concluir configuração').setStyle(ButtonStyle.Success)
         )
@@ -189,7 +190,8 @@ function createOnboarding({ store, mod, log = () => {} }) {
         'Oi! A Lucita acabou de entrar em **' + guild.name + '**.\n\n' +
         'Vou enviar o assistente de configuração no servidor e no canal que você escolher. A configuração inicial começa com respostas desligadas, assistência sem provedor próprio, limite padrão de 30 respostas por pessoa/hora e banco próprio opcional.\n\n' +
         'A IA não tem planos Básico/IA: o proprietário do servidor define a URL HTTPS, o modelo e a chave da API no painel. A chave é armazenada criptografada quando a instalação tem MASTER_KEY configurada. Sem banco próprio, a memória da assistência fica temporária. Administradores podem ajustar opções gerais, mas somente o proprietário configura IA e banco.\n\n' +
-        'Selecione primeiro o servidor e depois o canal onde o painel deve aparecer.' + suffix,
+        'Selecione primeiro o servidor e depois o canal onde o painel deve aparecer. ' +
+        'Também é possível personalizar o nome, a foto e a descrição do bot neste servidor em Personalização (o nome vira o apelido do bot; a conta global não muda).' + suffix,
       components: [new ActionRowBuilder().addComponents(menu)],
       allowedMentions: NO_PINGS
     });
@@ -305,7 +307,7 @@ function createOnboarding({ store, mod, log = () => {} }) {
         if (!i.inGuild() || !i.guild) throw new Error('Abra esta opção dentro do servidor.');
         if (!await memberCanConfigure(i.guild, i.user.id)) throw new Error('Você não tem mais permissão para configurar este servidor.');
         const page = parts[1];
-        if (!['general', 'assistant', 'moderation', 'logs'].includes(page)) throw new Error('Área de configuração inválida.');
+        if (!['general', 'assistant', 'moderation', 'logs', 'customization'].includes(page)) throw new Error('Área de configuração inválida.');
         const panel = await mod.configPayload(i.guild, i.user.id, page);
         await i.reply({ ...panel, flags: EPH, allowedMentions: NO_PINGS });
         return true;
