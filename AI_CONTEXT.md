@@ -404,7 +404,7 @@ Requisitos declarados:
 - Para Postgres: pacote `pg` disponível no ambiente, URLs de banco e `MASTER_KEY`.
 - Para o script `start.sh`: ambiente Termux com Bash e tmux.
 
-O `package.json` observado declara `discord.js` como dependência e `npm start` como `node bot.js`. O código do PostgreSQL importa `pg`, mas esse pacote não aparece na lista de dependências declaradas no snapshot. Portanto, confirme/instale `pg` ao habilitar `DATABASE_URL`; não presuma que uma instalação padrão do package.json já o inclui.
+O `package.json` observado declara `discord.js` como dependência e `npm start` como `node bot.js`. O código do PostgreSQL importa `pg`, mas esse pacote não aparece na lista de dependências declaradas no snapshot. Portanto, confirme/instale `pg` ao habilitar `DATABASE_URL`; não presuma que uma instalação padrão do package.json já o inclua.
 
 Exemplo mínimo ilustrativo de configuração (valores fictícios; nunca commitar credenciais):
 
@@ -679,7 +679,7 @@ A verificação de posição de cargos agora se aplica também a administradores
 - Não foram alterados nomes de comandos públicos de moderação.
 - Não foi alterada a hierarquia de níveis armazenados.
 - Cadastros manuais antigos continuam válidos.
-- Nenhuma dependência, variável de ambiente ou schema foi alterado.
+- Nenhuma dependência, variável de ambiente ou schema foi alterada.
 - Não foi possível testar no Discord/Termux; validar todos os casos de permissões antes do deploy.
 
 ---
@@ -899,3 +899,40 @@ Os formulários de IA e banco próprio exigem `MASTER_KEY` configurada no ambien
 ### Requisito de chave mestra
 
 `MASTER_KEY` não é opcional para os formulários de configuração de IA e PostgreSQL por servidor. O bot recusa salvar credenciais sem criptografia; a página Assistência desabilita os controles e explica o requisito. A chave é definida pela proprietária da instalação no `.env`, nunca pelo administrador do servidor.
+
+
+## 23. Personalização local do bot por servidor — Fase 9 (2026-12-02)
+
+Esta seção descreve a página **Personalização** e como a identidade local é aplicada. Ela se soma às seções 21 e 22, sem alterá-las.
+
+### 23.1. O que é salvo
+
+- Campo: `guilds.settings.customization` = `{ nickname, description, avatarUrl }`, nos dois provedores de armazenamento (JSON local e PostgreSQL), sem mudança de schema.
+- `nickname`: até 32 caracteres, sem quebras de linha nem menções; vazio significa usar o nome global.
+- `description`: até 400 caracteres; proibidas marcas internas (`<mem>`, `<system>`, `<assistant>`, `<user>`) no envio e no uso.
+- `avatarUrl`: URL https pública validada por `netsafe.parseHttps` (rejeita IP interno, localhost, `.ts.net`, credenciais embutidas e http).
+
+### 23.2. Onde aparece
+
+- `/config` raiz: título usa o nome local; o embed recebe autor com a foto local quando houver.
+- Página Personalização: mostra nome, foto (thumbnail), estado do apelido e descrição; botões para editar (modal com três campos pré-preenchidos) e redefinir.
+- Assistente dos servidores: o prompt de sistema apresenta o assistente pelo nome local e inclui a descrição como identidade definida pela administração, sanitizada no uso.
+- Onboarding: a DM de entrada e o assistente inicial mencionam a página; o atalho `customization` é aceito no wizard.
+
+### 23.3. Apelido real
+
+- O nome é aplicado como apelido do bot no servidor (`guild.members.me.setNickname`), exigindo a permissão **Alterar apelido**.
+- Sem a permissão, a identidade é salva e a página/`followUp` informam o pendenciamento; nada falha silenciosamente.
+- No evento de pronto, apelidos personalizados que não correspondem ao estado atual são reaplicados (cobertura para readição do bot).
+- O reset remove a personalização e o apelido. A conta global do bot nunca é alterada.
+
+### 23.4. Autorização e eventos
+
+- Pode personalizar quem passa por `canConfigure()`: proprietário do servidor, Administrador/Gerenciar servidor ou proprietária global do bot. O gate de proprietário exclusivo continua restrito a IA e banco.
+- Alterações registram `config.edit` com payload `{ customization: { nickname, descriptionSet, avatarSet } }`.
+
+### 23.5. Verificação e limites
+
+- Verificações locais: `node --check` em todos os JavaScript, `bash -n start.sh` e smoke test com `discord.js` real e mocks (`scripts-smoke/smoke-config-panel.js`; requer `npm install` antes). O smoke test cobre registro de comandos, permissões padrão, renderização do painel e identidade aplicada.
+- Pendente: modais reais, aplicação do apelido com/sem permissão, prompt da assistência com persona em conversa real e persistência em PostgreSQL.
+- A descrição é instrução de persona da administração do servidor: qualquer novo uso deve mantê-la sanitizada e limitada.
