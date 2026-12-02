@@ -404,7 +404,7 @@ Requisitos declarados:
 - Para Postgres: pacote `pg` disponível no ambiente, URLs de banco e `MASTER_KEY`.
 - Para o script `start.sh`: ambiente Termux com Bash e tmux.
 
-O `package.json` observado declara `discord.js` como dependência e `npm start` como `node bot.js`. O código do PostgreSQL importa `pg`, mas esse pacote não aparece na lista de dependências declaradas no snapshot. Portanto, confirme/instale `pg` ao habilitar `DATABASE_URL`; não presuma que uma instalação padrão do package.json já o inclua.
+O `package.json` observado declara `discord.js` como dependência e `npm start` como `node bot.js`. O código do PostgreSQL importa `pg`, mas esse pacote não aparece na lista de dependências declaradas no snapshot. Portanto, confirme/instale `pg` ao habilitar `DATABASE_URL`; não presuma que uma instalação padrão do package.json já o inclui.
 
 Exemplo mínimo ilustrativo de configuração (valores fictícios; nunca commitar credenciais):
 
